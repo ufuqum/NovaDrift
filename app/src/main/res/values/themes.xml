@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.NovaDrift" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/space_dark</item>
+        <item name="android:navigationBarColor">@color/space_dark</item>
+        <item name="android:windowBackground">@color/space_dark</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">false</item>
+    </style>
+</resources>

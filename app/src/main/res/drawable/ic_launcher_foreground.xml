@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer cyan halo -->
+    <path
+        android:fillColor="#3300F0FF"
+        android:pathData="M54,23L79,76L54,65L29,76Z" />
+    <!-- Neon ship body -->
+    <path
+        android:fillColor="#00F0FF"
+        android:pathData="M54,27L74,72L54,62L34,72Z" />
+    <!-- Inner core -->
+    <path
+        android:fillColor="#0A0E2A"
+        android:pathData="M54,39L64,61L54,56L44,61Z" />
+    <!-- Glowing thruster -->
+    <path
+        android:fillColor="#FF2E93"
+        android:pathData="M48,66L54,84L60,66L54,69Z" />
+    <!-- Cockpit spark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,43L58,53L54,51L50,53Z" />
+</vector>
