@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -51,7 +53,7 @@ fun HangarOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xE807051A), Color(0xEC060714), Color(0xF2080418))
+                    listOf(Color(0xE0060518), Color(0xEC040614), Color(0xF5070316))
                 )
             )
             .systemBarsPadding()
@@ -59,53 +61,41 @@ fun HangarOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Top bar
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(NeonColors.SurfaceGlass)
-                        .border(1.2.dp, NeonColors.Cyan.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onClose)
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = "← GERİ",
-                        color = NeonColors.Cyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+                SciFiSecondaryButton(
+                    label = "← GERİ",
+                    accent = NeonColors.Cyan,
+                    height = 38.dp,
+                    modifier = Modifier.width(96.dp),
+                    onClick = onClose
+                )
 
-                Text(
+                GlowText(
                     text = "HANGAR",
                     color = NeonColors.White,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 3.sp
+                    letterSpacing = 4.sp,
+                    blurRadius = 16f
                 )
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(NeonColors.Amber.copy(alpha = 0.16f))
-                        .border(1.2.dp, NeonColors.Amber.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                SciFiPanel(
+                    accent = NeonColors.Amber,
+                    cutSize = 8.dp
                 ) {
                     Text(
                         text = "◆ $credits",
                         color = NeonColors.Amber,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
             }
@@ -118,14 +108,70 @@ fun HangarOverlay(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Ship selection section
+                // Hero preview panel for selected ship
+                val activeShip = loadout.ship
+                val shipAccent = Color(activeShip.primaryColorArgb)
+                SciFiPanel(
+                    accent = shipAccent,
+                    cutSize = 16.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier.size(92.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        listOf(shipAccent.copy(alpha = 0.25f), Color.Transparent)
+                                    )
+                                )
+                                withTransform({
+                                    translate(size.width / 2f, size.height / 2f + 4f)
+                                    scale(0.76f, 0.76f, Offset.Zero)
+                                }) {
+                                    drawShipModel(activeShip, flameLength = 30f)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            GlowText(
+                                text = activeShip.displayName,
+                                color = shipAccent,
+                                fontSize = 18.sp,
+                                letterSpacing = 2.sp,
+                                blurRadius = 12f
+                            )
+                            Text(
+                                text = activeShip.tag,
+                                color = NeonColors.SlateLight,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            ShipStatRow("ZIRH", activeShip.baseLives, 5, NeonColors.Emerald)
+                            Spacer(Modifier.height(4.dp))
+                            ShipStatRow("HASAR", (activeShip.baseDamageMult * 3.5f).toInt().coerceIn(1, 5), 5, NeonColors.Magenta)
+                            Spacer(Modifier.height(4.dp))
+                            ShipStatRow("HIZ", (activeShip.baseSpeedMult * 3.6f).toInt().coerceIn(1, 5), 5, NeonColors.Cyan)
+                        }
+                    }
+                }
+
                 Text(
-                    text = "GEMİ SEÇİMİ",
+                    text = "GEMİ FİLOSU",
                     color = NeonColors.Cyan.copy(alpha = 0.9f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp
+                    letterSpacing = 2.5.sp
                 )
 
                 Row(
@@ -137,18 +183,19 @@ fun HangarOverlay(
                         val selected = loadout.ship == ship
                         val primary = Color(ship.primaryColorArgb)
                         val canBuy = credits >= ship.unlockCost
+                        val shape = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp, topEnd = 3.dp, bottomStart = 3.dp)
 
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(shape)
                                 .background(
-                                    if (selected) primary.copy(alpha = 0.16f) else NeonColors.SurfaceGlass
+                                    if (selected) primary.copy(alpha = 0.16f) else Color(0xBB0A0F26)
                                 )
                                 .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) primary else Color(0x44FFFFFF),
-                                    shape = RoundedCornerShape(14.dp)
+                                    width = if (selected) 1.8.dp else 1.dp,
+                                    color = if (selected) primary else Color(0x38FFFFFF),
+                                    shape = shape
                                 )
                                 .clickable {
                                     if (unlocked) onSelectShip(ship)
@@ -157,37 +204,31 @@ fun HangarOverlay(
                                 .padding(vertical = 10.dp, horizontal = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Canvas(modifier = Modifier.size(64.dp)) {
+                            Canvas(modifier = Modifier.size(56.dp)) {
                                 withTransform({
                                     translate(size.width / 2f, size.height / 2f)
-                                    scale(0.56f, 0.56f, androidx.compose.ui.geometry.Offset.Zero)
+                                    scale(0.48f, 0.48f, Offset.Zero)
                                 }) {
-                                    drawShipModel(ship, flameLength = 24f)
+                                    drawShipModel(ship, flameLength = 22f)
                                 }
                             }
                             Text(
                                 text = ship.displayName,
                                 color = primary,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = "CAN ${ship.baseLives} • x${ship.baseDamageMult}",
-                                color = NeonColors.SlateLight,
-                                fontSize = 9.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
+                                    .clip(RoundedCornerShape(6.dp))
                                     .background(
                                         when {
                                             selected -> primary.copy(alpha = 0.28f)
                                             unlocked -> Color(0x28FFFFFF)
                                             canBuy -> NeonColors.Amber.copy(alpha = 0.25f)
-                                            else -> Color(0x22FFFFFF)
+                                            else -> Color(0x1EFFFFFF)
                                         }
                                     )
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -213,15 +254,15 @@ fun HangarOverlay(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "KALICI YÜKSELTMELER",
+                    text = "SİSTEM YÜKSELTMELERİ",
                     color = NeonColors.Magenta.copy(alpha = 0.9f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp
+                    letterSpacing = 2.5.sp
                 )
 
                 UpgradeType.entries.forEach { type ->
@@ -231,112 +272,130 @@ fun HangarOverlay(
                     val affordable = !maxed && credits >= cost
                     val color = Color(type.colorArgb)
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(NeonColors.SurfaceGlass)
-                            .border(1.2.dp, color.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    SciFiPanel(
+                        accent = color,
+                        cutSize = 12.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = type.displayName,
-                                color = color,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = type.shortDesc,
-                                color = NeonColors.SlateLight,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                for (i in 0 until type.maxLevel) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(20.dp)
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(if (i < level) color else Color(0x33FFFFFF))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = type.displayName,
+                                        color = color,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Text(
+                                        text = "SV $level/${type.maxLevel}",
+                                        color = NeonColors.SlateLight,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
                                     )
                                 }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    when {
-                                        maxed -> NeonColors.Emerald.copy(alpha = 0.2f)
-                                        affordable -> NeonColors.Amber.copy(alpha = 0.24f)
-                                        else -> Color(0x22FFFFFF)
-                                    }
+                                Text(
+                                    text = type.shortDesc,
+                                    color = NeonColors.SlateLight.copy(alpha = 0.85f),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
                                 )
-                                .border(
-                                    width = 1.2.dp,
+                                Spacer(modifier = Modifier.height(6.dp))
+                                SegmentedBar(
+                                    value = level,
+                                    max = type.maxLevel,
+                                    activeColor = color,
+                                    modifier = Modifier.fillMaxWidth(0.92f),
+                                    segmentHeight = 6.dp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            val btnShape = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp, topEnd = 2.dp, bottomStart = 2.dp)
+                            Box(
+                                modifier = Modifier
+                                    .width(74.dp)
+                                    .clip(btnShape)
+                                    .background(
+                                        when {
+                                            maxed -> NeonColors.Emerald.copy(alpha = 0.22f)
+                                            affordable -> NeonColors.Amber.copy(alpha = 0.26f)
+                                            else -> Color(0x1EFFFFFF)
+                                        }
+                                    )
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = when {
+                                            maxed -> NeonColors.Emerald
+                                            affordable -> NeonColors.Amber
+                                            else -> Color(0x38FFFFFF)
+                                        },
+                                        shape = btnShape
+                                    )
+                                    .clickable(enabled = affordable) { onUpgrade(type) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (maxed) "MAX" else "◆ $cost",
                                     color = when {
                                         maxed -> NeonColors.Emerald
                                         affordable -> NeonColors.Amber
-                                        else -> Color(0x44FFFFFF)
+                                        else -> NeonColors.SlateLight
                                     },
-                                    shape = RoundedCornerShape(10.dp)
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace
                                 )
-                                .clickable(enabled = affordable) { onUpgrade(type) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (maxed) "MAX" else "◆ $cost",
-                                color = when {
-                                    maxed -> NeonColors.Emerald
-                                    affordable -> NeonColors.Amber
-                                    else -> NeonColors.SlateLight
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace
-                            )
+                            }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(NeonColors.Cyan.copy(alpha = 0.36f), NeonColors.Magenta.copy(alpha = 0.32f))
-                        )
-                    )
-                    .border(2.dp, NeonColors.Cyan, RoundedCornerShape(16.dp))
-                    .clickable(onClick = onPlay),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "UÇUŞA GEÇ",
-                    color = NeonColors.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 3.sp
-                )
-            }
+            SciFiPrimaryButton(
+                label = "UÇUŞA GEÇ",
+                accent = NeonColors.Cyan,
+                secondary = NeonColors.Magenta,
+                modifier = Modifier.fillMaxWidth(),
+                height = 54.dp,
+                onClick = onPlay
+            )
         }
+    }
+}
+
+@Composable
+private fun ShipStatRow(label: String, value: Int, max: Int, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            color = NeonColors.SlateLight,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.width(44.dp)
+        )
+        SegmentedBar(
+            value = value,
+            max = max,
+            activeColor = color,
+            modifier = Modifier.weight(1f),
+            segmentHeight = 5.dp
+        )
     }
 }

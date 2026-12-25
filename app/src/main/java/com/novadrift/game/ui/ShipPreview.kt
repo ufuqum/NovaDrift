@@ -1,6 +1,7 @@
 package com.novadrift.game.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -10,131 +11,275 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.novadrift.game.engine.ShipId
 
 /**
- * Draws the distinct neon silhouette of any playable ship centered at (0, 0).
+ * Draws a richly layered, metallic-neon silhouette for each playable ship centered at (0, 0).
  */
 fun DrawScope.drawShipModel(
     ship: ShipId,
     primaryOverride: Color? = null,
-    flameLength: Float = 32f
+    flameLength: Float = 34f
 ) {
     val primary = primaryOverride ?: Color(ship.primaryColorArgb)
     val accent = Color(ship.accentColorArgb)
 
-    // Ambient halo
+    // Wide ambient ship bloom
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(primary.copy(alpha = 0.28f), Color.Transparent),
-            center = Offset.Zero,
-            radius = 84f
+            colors = listOf(primary.copy(alpha = 0.30f), accent.copy(alpha = 0.10f), Color.Transparent),
+            center = Offset(0f, 6f),
+            radius = 96f
         ),
-        radius = 84f,
-        center = Offset.Zero
+        radius = 96f,
+        center = Offset(0f, 6f)
     )
 
     when (ship) {
         ShipId.NOVA_X -> {
-            // Twin-wing balanced interceptor
-            drawThruster(0f, 24f, 16f, flameLength * 1.15f, accent)
-            val hull = Path().apply {
-                moveTo(0f, -48f)
-                lineTo(16f, -10f)
-                lineTo(46f, 22f)
-                lineTo(36f, 34f)
-                lineTo(14f, 20f)
-                lineTo(0f, 30f)
-                lineTo(-14f, 20f)
-                lineTo(-36f, 34f)
-                lineTo(-46f, 22f)
-                lineTo(-16f, -10f)
+            // Twin side nozzles + central afterburner
+            drawEngineNozzle(-18f, 24f, 7f, accent)
+            drawEngineNozzle(18f, 24f, 7f, accent)
+            drawPlasmaThruster(-18f, 27f, 7.5f, flameLength * 0.88f, primary, accent)
+            drawPlasmaThruster(18f, 27f, 7.5f, flameLength * 0.88f, primary, accent)
+            drawPlasmaThruster(0f, 28f, 12f, flameLength * 1.25f, primary, accent)
+
+            // Outer swept wings (dark titanium armor gradient)
+            val wings = Path().apply {
+                moveTo(0f, -52f)
+                lineTo(14f, -18f)
+                lineTo(52f, 18f)
+                lineTo(44f, 34f)
+                lineTo(24f, 26f)
+                lineTo(16f, 34f)
+                lineTo(0f, 24f)
+                lineTo(-16f, 34f)
+                lineTo(-24f, 26f)
+                lineTo(-44f, 34f)
+                lineTo(-52f, 18f)
+                lineTo(-14f, -18f)
                 close()
             }
-            drawPath(hull, primary.copy(alpha = 0.34f), style = Stroke(14f))
-            drawPath(hull, Color(0xFF0A122E))
-            drawPath(hull, primary, style = Stroke(4.2f))
-            drawLine(accent, Offset(-36f, 23f), Offset(-16f, -1f), 3.2f, StrokeCap.Round)
-            drawLine(accent, Offset(36f, 23f), Offset(16f, -1f), 3.2f, StrokeCap.Round)
-            drawCockpit(0f, -8f, 9f, 16f, primary)
+            drawPath(wings, primary.copy(alpha = 0.28f), style = Stroke(14f))
+            drawPath(
+                wings,
+                Brush.linearGradient(
+                    listOf(Color(0xFF1E294D), Color(0xFF0A1026), Color(0xFF182244)),
+                    start = Offset(-46f, -40f),
+                    end = Offset(46f, 34f)
+                )
+            )
+            // Wing weapon pods
+            drawWeaponPod(-36f, 8f, primary)
+            drawWeaponPod(36f, 8f, primary)
+
+            // Armor plating overlay (upper bevel)
+            val fuselage = Path().apply {
+                moveTo(0f, -52f)
+                lineTo(13f, -8f)
+                lineTo(18f, 26f)
+                lineTo(0f, 30f)
+                lineTo(-18f, 26f)
+                lineTo(-13f, -8f)
+                close()
+            }
+            drawPath(
+                fuselage,
+                Brush.verticalGradient(listOf(Color(0xFF33477A), Color(0xFF101938), Color(0xFF0B1126)))
+            )
+            // Glowing panel seams
+            drawLine(accent.copy(alpha = 0.9f), Offset(-44f, 20f), Offset(-14f, -4f), 3f, StrokeCap.Round)
+            drawLine(accent.copy(alpha = 0.9f), Offset(44f, 20f), Offset(14f, -4f), 3f, StrokeCap.Round)
+            drawLine(primary.copy(alpha = 0.55f), Offset(-10f, 2f), Offset(-14f, 22f), 2f, StrokeCap.Round)
+            drawLine(primary.copy(alpha = 0.55f), Offset(10f, 2f), Offset(14f, 22f), 2f, StrokeCap.Round)
+
+            // Outer neon rim
+            drawPath(wings, primary, style = Stroke(3.6f))
+            // Nose tip spark
+            drawCircle(Color.White, 4.5f, Offset(0f, -50f))
+            drawCircle(primary.copy(alpha = 0.7f), 9f, Offset(0f, -50f))
+            // Glossy canopy cockpit
+            drawCanopy(0f, -10f, 9f, 18f, primary)
         }
 
         ShipId.VALKYRIE -> {
-            // Sleek swept-forward high-speed delta craft
-            drawThruster(-15f, 28f, 11f, flameLength * 1.25f, accent)
-            drawThruster(15f, 28f, 11f, flameLength * 1.25f, accent)
+            // Quad speedster exhausts
+            drawEngineNozzle(-17f, 28f, 8f, accent)
+            drawEngineNozzle(17f, 28f, 8f, accent)
+            drawPlasmaThruster(-17f, 30f, 9.5f, flameLength * 1.4f, primary, accent)
+            drawPlasmaThruster(17f, 30f, 9.5f, flameLength * 1.4f, primary, accent)
+
             val hull = Path().apply {
-                moveTo(0f, -54f)
-                lineTo(12f, -14f)
-                lineTo(48f, 10f)
-                lineTo(40f, 34f)
-                lineTo(24f, 22f)
-                lineTo(16f, 34f)
-                lineTo(0f, 22f)
-                lineTo(-16f, 34f)
-                lineTo(-24f, 22f)
-                lineTo(-40f, 34f)
-                lineTo(-48f, 10f)
-                lineTo(-12f, -14f)
+                moveTo(0f, -58f)
+                lineTo(10f, -20f)
+                lineTo(54f, 6f)
+                lineTo(44f, 36f)
+                lineTo(28f, 20f)
+                lineTo(22f, 35f)
+                lineTo(0f, 20f)
+                lineTo(-22f, 35f)
+                lineTo(-28f, 20f)
+                lineTo(-44f, 36f)
+                lineTo(-54f, 6f)
+                lineTo(-10f, -20f)
                 close()
             }
-            drawPath(hull, primary.copy(alpha = 0.36f), style = Stroke(14f))
-            drawPath(hull, Color(0xFF1F1206))
-            drawPath(hull, primary, style = Stroke(4.2f))
-            drawLine(accent, Offset(-42f, 12f), Offset(-10f, -18f), 3.2f, StrokeCap.Round)
-            drawLine(accent, Offset(42f, 12f), Offset(10f, -18f), 3.2f, StrokeCap.Round)
-            drawCockpit(0f, -12f, 8f, 18f, primary)
+            drawPath(hull, primary.copy(alpha = 0.30f), style = Stroke(14f))
+            drawPath(
+                hull,
+                Brush.linearGradient(
+                    listOf(Color(0xFF422710), Color(0xFF1A0E07), Color(0xFF331D0B)),
+                    start = Offset(-46f, -52f),
+                    end = Offset(46f, 34f)
+                )
+            )
+            // Forward racing fins
+            val innerBlade = Path().apply {
+                moveTo(0f, -58f)
+                lineTo(13f, 2f)
+                lineTo(36f, 14f)
+                lineTo(12f, 22f)
+                lineTo(0f, 14f)
+                lineTo(-12f, 22f)
+                lineTo(-36f, 14f)
+                lineTo(-13f, 2f)
+                close()
+            }
+            drawPath(
+                innerBlade,
+                Brush.verticalGradient(listOf(Color(0xFF6B4214), Color(0xFF281608)))
+            )
+            drawWeaponPod(-44f, 4f, accent)
+            drawWeaponPod(44f, 4f, accent)
+            drawLine(accent, Offset(-48f, 10f), Offset(-10f, -24f), 3.4f, StrokeCap.Round)
+            drawLine(accent, Offset(48f, 10f), Offset(10f, -24f), 3.4f, StrokeCap.Round)
+            drawPath(hull, primary, style = Stroke(3.6f))
+            drawCircle(Color.White, 4.5f, Offset(0f, -56f))
+            drawCanopy(0f, -14f, 8f, 20f, primary)
         }
 
         ShipId.AEGIS -> {
-            // Heavy armored hexagonal cruiser
-            drawThruster(-20f, 30f, 13f, flameLength * 0.95f, accent)
-            drawThruster(20f, 30f, 13f, flameLength * 0.95f, accent)
-            val hull = Path().apply {
-                moveTo(0f, -42f)
-                lineTo(22f, -26f)
-                lineTo(48f, -4f)
-                lineTo(46f, 28f)
-                lineTo(24f, 36f)
-                lineTo(0f, 28f)
-                lineTo(-24f, 36f)
-                lineTo(-46f, 28f)
-                lineTo(-48f, -4f)
-                lineTo(-22f, -26f)
+            // Heavy dual cruiser engines
+            drawEngineNozzle(-22f, 30f, 10f, accent)
+            drawEngineNozzle(22f, 30f, 10f, accent)
+            drawPlasmaThruster(-22f, 32f, 12f, flameLength * 1.05f, primary, accent)
+            drawPlasmaThruster(22f, 32f, 12f, flameLength * 1.05f, primary, accent)
+
+            val outer = Path().apply {
+                moveTo(0f, -44f)
+                lineTo(24f, -28f)
+                lineTo(52f, -6f)
+                lineTo(48f, 28f)
+                lineTo(26f, 38f)
+                lineTo(0f, 30f)
+                lineTo(-26f, 38f)
+                lineTo(-48f, 28f)
+                lineTo(-52f, -6f)
+                lineTo(-24f, -28f)
                 close()
             }
-            drawPath(hull, primary.copy(alpha = 0.34f), style = Stroke(16f))
-            drawPath(hull, Color(0xFF061E14))
-            drawPath(hull, primary, style = Stroke(5.0f))
-            drawLine(accent, Offset(-34f, -12f), Offset(-34f, 24f), 3.5f, StrokeCap.Round)
-            drawLine(accent, Offset(34f, -12f), Offset(34f, 24f), 3.5f, StrokeCap.Round)
-            drawCockpit(0f, -6f, 12f, 15f, primary)
+            drawPath(outer, primary.copy(alpha = 0.28f), style = Stroke(16f))
+            drawPath(
+                outer,
+                Brush.verticalGradient(listOf(Color(0xFF1A4336), Color(0xFF071A14), Color(0xFF103126)))
+            )
+            // Side armored sponsons
+            val plateL = Path().apply {
+                moveTo(-22f, -26f); lineTo(-46f, -4f); lineTo(-43f, 24f); lineTo(-22f, 30f); close()
+            }
+            val plateR = Path().apply {
+                moveTo(22f, -26f); lineTo(46f, -4f); lineTo(43f, 24f); lineTo(22f, 30f); close()
+            }
+            drawPath(plateL, Color(0xFF0D2B22))
+            drawPath(plateR, Color(0xFF0D2B22))
+            drawPath(plateL, primary.copy(alpha = 0.55f), style = Stroke(2f))
+            drawPath(plateR, primary.copy(alpha = 0.55f), style = Stroke(2f))
+
+            // Glowing reactor core line
+            drawLine(accent, Offset(-34f, -12f), Offset(-34f, 22f), 4f, StrokeCap.Round)
+            drawLine(accent, Offset(34f, -12f), Offset(34f, 22f), 4f, StrokeCap.Round)
+            drawWeaponPod(-42f, -6f, accent)
+            drawWeaponPod(42f, -6f, accent)
+
+            drawPath(outer, primary, style = Stroke(4.4f))
+            drawCircle(accent.copy(alpha = 0.5f), 11f, Offset(0f, -40f))
+            drawCircle(Color.White, 4.5f, Offset(0f, -40f))
+            drawCanopy(0f, -8f, 12f, 16f, accent)
         }
     }
 }
 
-private fun DrawScope.drawThruster(x: Float, y: Float, halfW: Float, len: Float, color: Color) {
+private fun DrawScope.drawWeaponPod(x: Float, y: Float, glow: Color) {
+    drawRect(
+        color = Color(0xFF1E293B),
+        topLeft = Offset(x - 4f, y - 16f),
+        size = Size(8f, 22f)
+    )
+    drawLine(glow, Offset(x, y - 18f), Offset(x, y - 8f), 3.4f, StrokeCap.Round)
+    drawCircle(Color.White, 2.5f, Offset(x, y - 18f))
+}
+
+private fun DrawScope.drawEngineNozzle(x: Float, y: Float, halfW: Float, accent: Color) {
+    drawRect(
+        color = Color(0xFF0F172A),
+        topLeft = Offset(x - halfW, y - 4f),
+        size = Size(halfW * 2f, 8f)
+    )
+    drawLine(accent.copy(alpha = 0.8f), Offset(x - halfW, y + 3f), Offset(x + halfW, y + 3f), 2f)
+}
+
+private fun DrawScope.drawPlasmaThruster(
+    x: Float,
+    y: Float,
+    halfW: Float,
+    len: Float,
+    primary: Color,
+    accent: Color
+) {
     val outer = Path().apply {
         moveTo(x - halfW, y)
         lineTo(x, y + len)
         lineTo(x + halfW, y)
         close()
     }
-    drawPath(outer, color.copy(alpha = 0.85f))
-    val inner = Path().apply {
-        moveTo(x - halfW * 0.55f, y)
-        lineTo(x, y + len * 0.65f)
-        lineTo(x + halfW * 0.55f, y)
+    drawPath(
+        outer,
+        Brush.verticalGradient(
+            listOf(accent.copy(alpha = 0.92f), primary.copy(alpha = 0.65f), Color.Transparent),
+            startY = y,
+            endY = y + len
+        )
+    )
+    val core = Path().apply {
+        moveTo(x - halfW * 0.48f, y)
+        lineTo(x, y + len * 0.62f)
+        lineTo(x + halfW * 0.48f, y)
         close()
     }
-    drawPath(inner, Color.White.copy(alpha = 0.92f))
+    drawPath(core, Color.White.copy(alpha = 0.95f))
 }
 
-private fun DrawScope.drawCockpit(cx: Float, cy: Float, halfW: Float, halfH: Float, rim: Color) {
-    val cockpit = Path().apply {
+private fun DrawScope.drawCanopy(cx: Float, cy: Float, halfW: Float, halfH: Float, rim: Color) {
+    val glass = Path().apply {
         moveTo(cx, cy - halfH)
-        lineTo(cx + halfW, cy)
-        lineTo(cx, cy + halfH * 0.65f)
-        lineTo(cx - halfW, cy)
+        lineTo(cx + halfW, cy + 2f)
+        lineTo(cx + halfW * 0.55f, cy + halfH * 0.6f)
+        lineTo(cx - halfW * 0.55f, cy + halfH * 0.6f)
+        lineTo(cx - halfW, cy + 2f)
         close()
     }
-    drawPath(cockpit, Color.White)
-    drawPath(cockpit, rim, style = Stroke(2.5f))
+    drawPath(
+        glass,
+        Brush.verticalGradient(
+            listOf(Color.White, rim.copy(alpha = 0.88f), Color(0xFF0A1432)),
+            startY = cy - halfH,
+            endY = cy + halfH
+        )
+    )
+    drawPath(glass, Color.White.copy(alpha = 0.9f), style = Stroke(1.8f))
+    // Specular glint streak
+    drawLine(
+        color = Color.White.copy(alpha = 0.9f),
+        start = Offset(cx - halfW * 0.35f, cy - halfH * 0.55f),
+        end = Offset(cx - halfW * 0.1f, cy + halfH * 0.1f),
+        strokeWidth = 2.2f,
+        cap = StrokeCap.Round
+    )
 }
