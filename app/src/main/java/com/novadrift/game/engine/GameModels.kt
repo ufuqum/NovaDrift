@@ -2,9 +2,150 @@ package com.novadrift.game.engine
 
 enum class GamePhase {
     MENU,
+    HANGAR,
     PLAYING,
     PAUSED,
     GAME_OVER
+}
+
+enum class GameMode(val label: String, val desc: String) {
+    SECTOR("SEKTÖR", "Aşamalı dalgalar, mini-boss & boss"),
+    ENDLESS("SONSUZ", "Sınırsız rekor avı"),
+    BOSS_RUSH("BOSS HÜCUMU", "Doğrudan dev boss savaşları")
+}
+
+enum class ShipId(
+    val displayName: String,
+    val tag: String,
+    val unlockCost: Int,
+    val baseLives: Int,
+    val baseSpeedMult: Float,
+    val baseDamageMult: Float,
+    val baseFireRateMult: Float,
+    val primaryColorArgb: Long,
+    val accentColorArgb: Long
+) {
+    NOVA_X(
+        displayName = "NOVA-X",
+        tag = "Dengeli Avcı",
+        unlockCost = 0,
+        baseLives = 3,
+        baseSpeedMult = 1.0f,
+        baseDamageMult = 1.0f,
+        baseFireRateMult = 1.0f,
+        primaryColorArgb = 0xFF00F0FFL,
+        accentColorArgb = 0xFFFF2E93L
+    ),
+    VALKYRIE(
+        displayName = "VALKYRIE",
+        tag = "Yüksek Hız • Çift Plazma",
+        unlockCost = 350,
+        baseLives = 3,
+        baseSpeedMult = 1.28f,
+        baseDamageMult = 1.15f,
+        baseFireRateMult = 1.22f,
+        primaryColorArgb = 0xFFFACC15L,
+        accentColorArgb = 0xFFFF4D6DL
+    ),
+    AEGIS(
+        displayName = "AEGIS",
+        tag = "Ağır Zırh • Kalkanlı",
+        unlockCost = 700,
+        baseLives = 5,
+        baseSpeedMult = 0.94f,
+        baseDamageMult = 1.35f,
+        baseFireRateMult = 0.95f,
+        primaryColorArgb = 0xFF22C55EL,
+        accentColorArgb = 0xFF00F0FFL
+    )
+}
+
+enum class UpgradeType(
+    val displayName: String,
+    val shortDesc: String,
+    val maxLevel: Int,
+    val baseCost: Int,
+    val costStep: Int,
+    val colorArgb: Long
+) {
+    WEAPON("PLAZMA GÜCÜ", "Lazer hasarı & kalınlık", 5, 60, 75, 0xFF00F0FFL),
+    FIRE_RATE("ATIŞ HIZI", "Daha seri otomatik atış", 5, 70, 80, 0xFFFACC15L),
+    HULL("GÖVDE ZIRHI", "Başlangıç canını artır", 4, 90, 110, 0xFFFF2E93L),
+    MISSILES("GÜDÜMLÜ FÜZE", "Hedef takip eden roketler", 4, 110, 120, 0xFFFF4D6DL),
+    DRONES("ORBİTAL DRONE", "Yanda ateş eden destek drone", 2, 180, 260, 0xFFA855F7L),
+    MAGNET("KREDİ MIKNATISI", "Kredileri uzaktan çeker", 4, 55, 65, 0xFF22C55EL);
+
+    fun costForNextLevel(currentLevel: Int): Int {
+        return baseCost + currentLevel * costStep
+    }
+}
+
+data class PlayerLoadout(
+    val ship: ShipId = ShipId.NOVA_X,
+    val upgradeLevels: Map<UpgradeType, Int> = emptyMap()
+) {
+    fun level(type: UpgradeType): Int = (upgradeLevels[type] ?: 0).coerceIn(0, type.maxLevel)
+}
+
+data class SectorTheme(
+    val index: Int,
+    val name: String,
+    val bossName: String,
+    val bgTopArgb: Long,
+    val bgBottomArgb: Long,
+    val nebulaAArgb: Long,
+    val nebulaBArgb: Long,
+    val gridColorArgb: Long
+)
+
+object GameCatalog {
+    val sectors = listOf(
+        SectorTheme(
+            index = 1,
+            name = "NEON KUŞAĞI",
+            bossName = "KRİSTAL TİTAN",
+            bgTopArgb = 0xFF0C0726L,
+            bgBottomArgb = 0xFF050819L,
+            nebulaAArgb = 0x33A855F7L,
+            nebulaBArgb = 0x2600F0FFL,
+            gridColorArgb = 0x1A00F0FFL
+        ),
+        SectorTheme(
+            index = 2,
+            name = "PLAZMA FIRTINASI",
+            bossName = "GÜNEŞ YUTAN",
+            bgTopArgb = 0xFF21091FL,
+            bgBottomArgb = 0xFF090512L,
+            nebulaAArgb = 0x38FF2E93L,
+            nebulaBArgb = 0x28FACC15L,
+            gridColorArgb = 0x1AFF2E93L
+        ),
+        SectorTheme(
+            index = 3,
+            name = "ZÜMRÜT VAKUM",
+            bossName = "KUANTUM HİDRA",
+            bgTopArgb = 0xFF041C1BL,
+            bgBottomArgb = 0xFF040A12L,
+            nebulaAArgb = 0x3222C55EL,
+            nebulaBArgb = 0x2600F0FFL,
+            gridColorArgb = 0x1A22C55EL
+        ),
+        SectorTheme(
+            index = 4,
+            name = "OLAY UFKU",
+            bossName = "NOVA İMPARATORU",
+            bgTopArgb = 0xFF1F0610L,
+            bgBottomArgb = 0xFF05020BL,
+            nebulaAArgb = 0x3CFF4D6DL,
+            nebulaBArgb = 0x30A855F7L,
+            gridColorArgb = 0x1DFF4D6DL
+        )
+    )
+
+    fun sectorFor(wave: Int): SectorTheme {
+        val idx = ((wave - 1) / 5) % sectors.size
+        return sectors[idx]
+    }
 }
 
 enum class EnemyType {
@@ -12,6 +153,10 @@ enum class EnemyType {
     INTERCEPTOR,
     TANK,
     ASTEROID,
+    CHASER,
+    SNIPER,
+    SPLITTER,
+    MINI_BOSS,
     BOSS
 }
 
@@ -20,18 +165,24 @@ enum class PowerUpType {
     RAPID,
     SHIELD,
     REPAIR,
-    EMP_BOOST
+    EMP_BOOST,
+    OVERDRIVE
 }
 
 enum class GameEvent {
     LASER_SHOT,
+    MISSILE_LAUNCH,
     ENEMY_HIT,
     ENEMY_EXPLODE,
     BOSS_EXPLODE,
+    BOSS_PHASE,
     PLAYER_HIT,
     SHIELD_BREAK,
     POWER_UP,
+    CREDIT_PICKUP,
     EMP_BLAST,
+    OVERDRIVE_START,
+    LASER_CHARGE,
     WAVE_START,
     BOSS_ALERT,
     GAME_OVER
@@ -46,6 +197,23 @@ data class Star(
     var colorArgb: Long
 )
 
+data class NebulaCloud(
+    var x: Float,
+    var y: Float,
+    var radius: Float,
+    var speed: Float,
+    var isPrimary: Boolean,
+    var alpha: Float
+)
+
+data class SpeedLine(
+    var x: Float,
+    var y: Float,
+    var length: Float,
+    var speed: Float,
+    var alpha: Float
+)
+
 data class Player(
     var x: Float = GameConstants.WORLD_W / 2f,
     var y: Float = 1440f,
@@ -55,15 +223,21 @@ data class Player(
     var tilt: Float = 0f,
     val radius: Float = 34f,
     var lives: Int = GameConstants.START_LIVES,
-    val maxLives: Int = GameConstants.MAX_LIVES,
+    var maxLives: Int = GameConstants.START_LIVES,
     var hasShield: Boolean = false,
     var invulnerableTimer: Float = 0f,
     var fireCooldown: Float = 0f,
+    var missileCooldown: Float = 2.0f,
+    var droneFireCooldown: Float = 0.5f,
     var tripleShotTimer: Float = 0f,
     var rapidFireTimer: Float = 0f,
     var empCharge: Float = 50f,
+    var overdriveCharge: Float = 35f,
+    var overdriveTimer: Float = 0f,
     var thrusterPhase: Float = 0f
 )
+
+data class TrailPoint(val x: Float, val y: Float)
 
 data class Bullet(
     var x: Float,
@@ -75,6 +249,39 @@ data class Bullet(
     val fromPlayer: Boolean,
     val colorArgb: Long,
     var life: Float = 4f
+)
+
+data class HomingMissile(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var angle: Float,
+    val damage: Int,
+    var targetId: Long = -1L,
+    var life: Float = 4.2f,
+    val trail: ArrayList<TrailPoint> = ArrayList(12)
+)
+
+data class LaserBeam(
+    var ownerId: Long,
+    var x: Float,
+    var yStart: Float,
+    var width: Float,
+    var warningTimer: Float,
+    val warningDuration: Float,
+    var activeTimer: Float,
+    val colorArgb: Long
+)
+
+data class CreditOrb(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    val value: Int,
+    var age: Float = 0f,
+    var magnetized: Boolean = false
 )
 
 data class Enemy(
@@ -89,20 +296,23 @@ data class Enemy(
     var hp: Int,
     val maxHp: Int,
     val scoreValue: Int,
+    val creditValue: Int = 10,
     var age: Float = 0f,
     var fireTimer: Float = 1.5f,
+    var laserTimer: Float = 3.8f,
     var rotation: Float = 0f,
     var rotationSpeed: Float = 0f,
     var hitFlashTimer: Float = 0f,
     var phaseOffset: Float = 0f,
-    var patternTimer: Float = 0f
+    var patternTimer: Float = 0f,
+    var bossPhase: Int = 1
 )
 
 data class PowerUp(
     var x: Float,
     var y: Float,
     var vy: Float,
-    val radius: Float = 28f,
+    val radius: Float = 30f,
     val type: PowerUpType,
     var age: Float = 0f
 )
@@ -143,36 +353,49 @@ data class FloatingText(
 
 data class HudSnapshot(
     val phase: GamePhase = GamePhase.MENU,
+    val mode: GameMode = GameMode.SECTOR,
+    val sectorIndex: Int = 1,
+    val sectorName: String = "NEON KUŞAĞI",
     val score: Int = 0,
     val highScore: Int = 0,
     val isNewRecord: Boolean = false,
+    val creditsEarnedRun: Int = 0,
     val wave: Int = 1,
     val bestWave: Int = 1,
     val lives: Int = GameConstants.START_LIVES,
-    val maxLives: Int = GameConstants.MAX_LIVES,
+    val maxLives: Int = GameConstants.START_LIVES,
     val hasShield: Boolean = false,
     val combo: Int = 1,
     val maxCombo: Int = 1,
     val comboProgress: Float = 0f,
     val empCharge: Float = 50f,
+    val overdriveCharge: Float = 35f,
+    val overdriveActive: Boolean = false,
+    val overdriveProgress: Float = 0f,
     val tripleShotProgress: Float = 0f,
     val rapidFireProgress: Float = 0f,
     val destroyedCount: Int = 0,
+    val bossName: String? = null,
+    val bossPhase: Int = 1,
     val bossHpProgress: Float? = null,
     val bannerText: String? = null,
-    val bannerAlpha: Float = 0f
+    val bannerSubtext: String? = null,
+    val bannerAlpha: Float = 0f,
+    val waveProgress: Float = 0f
 )
 
 object GameConstants {
     const val WORLD_W = 1000f
     const val DEFAULT_WORLD_H = 1800f
     const val START_LIVES = 3
-    const val MAX_LIVES = 4
-    const val TRIPLE_DURATION = 8.5f
-    const val RAPID_DURATION = 7.0f
-    const val COMBO_WINDOW = 3.2f
-    const val MAX_COMBO = 10
+    const val MAX_LIVES = 7
+    const val TRIPLE_DURATION = 9.0f
+    const val RAPID_DURATION = 7.5f
+    const val OVERDRIVE_DURATION = 5.5f
+    const val COMBO_WINDOW = 3.5f
+    const val MAX_COMBO = 12
     const val EMP_MAX = 100f
+    const val OVERDRIVE_MAX = 100f
 
     const val COLOR_BG = 0xFF060714L
     const val COLOR_CYAN = 0xFF00F0FFL

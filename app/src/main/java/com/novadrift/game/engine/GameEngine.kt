@@ -2,7 +2,9 @@ package com.novadrift.game.engine
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -10,8 +12,10 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin arcade shooter simulation running on a normalized coordinate space
- * (width = [GameConstants.WORLD_W], height = dynamic aspect ratio).
+ * Nova Drift v2.0 simulation engine.
+ * Supports persistent ships & Hangar upgrades, 3 game modes, sector progression,
+ * mini-bosses, multi-phase bosses with telegraphed laser beams, homing missiles,
+ * orbital drones, credit magnet orbs, and Overdrive slow-motion time dilation.
  */
 class GameEngine(
     private val random: Random = Random.Default,
@@ -24,20 +28,31 @@ class GameEngine(
     var phase: GamePhase = GamePhase.MENU
         private set
 
+    var mode: GameMode = GameMode.SECTOR
+    var loadout: PlayerLoadout = PlayerLoadout()
+        private set
+
     val player = Player()
-    val stars = ArrayList<Star>(80)
-    val bullets = ArrayList<Bullet>(160)
-    val enemies = ArrayList<Enemy>(48)
+    val stars = ArrayList<Star>(90)
+    val nebulas = ArrayList<NebulaCloud>(8)
+    val speedLines = ArrayList<SpeedLine>(22)
+    val bullets = ArrayList<Bullet>(180)
+    val missiles = ArrayList<HomingMissile>(24)
+    val laserBeams = ArrayList<LaserBeam>(12)
+    val creditOrbs = ArrayList<CreditOrb>(64)
+    val enemies = ArrayList<Enemy>(56)
     val powerUps = ArrayList<PowerUp>(16)
-    val particles = ArrayList<Particle>(260)
-    val shockwaves = ArrayList<Shockwave>(16)
-    val floatingTexts = ArrayList<FloatingText>(24)
+    val particles = ArrayList<Particle>(320)
+    val shockwaves = ArrayList<Shockwave>(20)
+    val floatingTexts = ArrayList<FloatingText>(28)
 
     var score: Int = 0
         private set
     var highScore: Int = initialHighScore
         private set
     var isNewRecord: Boolean = false
+        private set
+    var creditsEarnedRun: Int = 0
         private set
     var wave: Int = 1
         private set
@@ -62,47 +77,88 @@ class GameEngine(
         private set
     var worldTime: Float = 0f
         private set
+    var hitVignetteAlpha: Float = 0f
+        private set
 
     var bannerText: String? = null
         private set
+    var bannerSubtext: String? = null
+        private set
     var bannerTimer: Float = 0f
         private set
-    private var bannerDuration: Float = 1.6f
+    private var bannerDuration: Float = 1.8f
 
     private var hitstopTimer: Float = 0f
     private var spawnTimer: Float = 0.6f
     private var waveKillsTarget: Int = 10
     private var waveKills: Int = 0
     private var bossActive: Boolean = false
+    private var miniBossSpawnedThisWave: Boolean = false
     private var nextEnemyId: Long = 1L
     private var ambientFlash: Float = 0f
     var flashAlpha: Float
         get() = ambientFlash
         private set(value) { ambientFlash = value }
 
-    private val pendingEvents = ArrayList<GameEvent>(16)
+    private val pendingEvents = ArrayList<GameEvent>(24)
 
     init {
-        populateStars()
+        populateAtmosphere()
         resetPlayerPosition()
+    }
+
+    fun currentSector(): SectorTheme = GameCatalog.sectorFor(wave)
+
+    fun droneCount(): Int = loadout.level(UpgradeType.DRONES)
+
+    fun dronePositions(): List<Pair<Float, Float>> {
+        val count = droneCount()
+        if (count <= 0) return emptyList()
+        val list = ArrayList<Pair<Float, Float>>(count)
+        for (i in 0 until count) {
+            val side = if (i == 0) -1f else 1f
+            val angle = worldTime * 2.2f + i * PI.toFloat()
+            val dx = side * 86f + cos(angle) * 14f
+            val dy = 14f + sin(angle * 1.4f) * 18f
+            list.add((player.x + dx) to (player.y + dy))
+        }
+        return list
     }
 
     fun setWorldHeight(height: Float) {
         val clamped = height.coerceIn(1350f, 2400f)
         if (abs(clamped - worldH) > 1f) {
             worldH = clamped
-            if (phase == GamePhase.MENU) {
+            if (phase == GamePhase.MENU || phase == GamePhase.HANGAR) {
                 resetPlayerPosition()
             } else {
                 player.y = player.y.coerceIn(minPlayerY(), maxPlayerY())
                 player.targetY = player.targetY.coerceIn(minPlayerY(), maxPlayerY())
             }
-            populateStars()
+            populateAtmosphere()
         }
     }
 
-    fun startNewGame() {
+    fun applyLoadout(newLoadout: PlayerLoadout) {
+        loadout = newLoadout
+    }
+
+    fun openHangar() {
+        phase = GamePhase.HANGAR
+    }
+
+    fun closeHangar() {
+        phase = GamePhase.MENU
+    }
+
+    fun startNewGame(selectedMode: GameMode = mode, selectedLoadout: PlayerLoadout = loadout) {
+        mode = selectedMode
+        loadout = selectedLoadout
+
         bullets.clear()
+        missiles.clear()
+        laserBeams.clear()
+        creditOrbs.clear()
         enemies.clear()
         powerUps.clear()
         particles.clear()
@@ -112,6 +168,7 @@ class GameEngine(
 
         score = 0
         isNewRecord = false
+        creditsEarnedRun = 0
         wave = 1
         combo = 1
         maxCombo = 1
@@ -120,27 +177,41 @@ class GameEngine(
         waveKills = 0
         waveKillsTarget = computeWaveTarget(1)
         bossActive = false
+        miniBossSpawnedThisWave = false
         spawnTimer = 0.65f
         shakeIntensity = 0f
         shakeX = 0f
         shakeY = 0f
         hitstopTimer = 0f
         ambientFlash = 0f
+        hitVignetteAlpha = 0f
 
-        player.lives = GameConstants.START_LIVES
-        player.hasShield = false
-        player.invulnerableTimer = 1.2f
+        val hullBonus = loadout.level(UpgradeType.HULL)
+        val shipLives = loadout.ship.baseLives
+        player.maxLives = (shipLives + hullBonus).coerceAtMost(GameConstants.MAX_LIVES)
+        player.lives = player.maxLives
+        player.hasShield = loadout.ship == ShipId.AEGIS
+        player.invulnerableTimer = 1.3f
         player.fireCooldown = 0.1f
+        player.missileCooldown = 1.8f
+        player.droneFireCooldown = 0.6f
         player.tripleShotTimer = 0f
         player.rapidFireTimer = 0f
         player.empCharge = 50f
+        player.overdriveCharge = 35f
+        player.overdriveTimer = 0f
         player.vx = 0f
         player.tilt = 0f
         resetPlayerPosition()
 
         phase = GamePhase.PLAYING
-        showBanner("DALGA 1", 1.5f)
-        emit(GameEvent.WAVE_START)
+        if (mode == GameMode.BOSS_RUSH) {
+            spawnBoss()
+        } else {
+            val sector = currentSector()
+            showBanner("DALGA 1", sector.name, 1.85f)
+            emit(GameEvent.WAVE_START)
+        }
     }
 
     fun pause() {
@@ -157,18 +228,24 @@ class GameEngine(
 
     fun returnToMenu() {
         bullets.clear()
+        missiles.clear()
+        laserBeams.clear()
+        creditOrbs.clear()
         enemies.clear()
         powerUps.clear()
         particles.clear()
         shockwaves.clear()
         floatingTexts.clear()
         bannerText = null
+        bannerSubtext = null
         bannerTimer = 0f
         bossActive = false
         ambientFlash = 0f
+        hitVignetteAlpha = 0f
         shakeIntensity = 0f
         shakeX = 0f
         shakeY = 0f
+        player.overdriveTimer = 0f
         resetPlayerPosition()
         phase = GamePhase.MENU
     }
@@ -180,8 +257,9 @@ class GameEngine(
 
     fun movePlayerBy(dx: Float, dy: Float) {
         if (phase != GamePhase.PLAYING) return
-        player.targetX = (player.targetX + dx).coerceIn(48f, GameConstants.WORLD_W - 48f)
-        player.targetY = (player.targetY + dy).coerceIn(minPlayerY(), maxPlayerY())
+        val mult = loadout.ship.baseSpeedMult
+        player.targetX = (player.targetX + dx * mult).coerceIn(48f, GameConstants.WORLD_W - 48f)
+        player.targetY = (player.targetY + dy * mult).coerceIn(minPlayerY(), maxPlayerY())
     }
 
     fun setPlayerTarget(x: Float, y: Float) {
@@ -195,34 +273,37 @@ class GameEngine(
         if (player.empCharge < GameConstants.EMP_MAX) return false
 
         player.empCharge = 0f
-        shakeIntensity = max(shakeIntensity, 26f)
-        ambientFlash = 0.45f
+        shakeIntensity = max(shakeIntensity, 28f)
+        ambientFlash = 0.50f
         shockwaves.add(
             Shockwave(
                 x = player.x,
                 y = player.y,
                 radius = 30f,
-                maxRadius = hypot(GameConstants.WORLD_W, worldH) * 0.85f,
-                life = 0.58f,
-                maxLife = 0.58f,
+                maxRadius = hypot(GameConstants.WORLD_W, worldH) * 0.9f,
+                life = 0.62f,
+                maxLife = 0.62f,
                 colorArgb = GameConstants.COLOR_CYAN,
-                strokeWidth = 20f
+                strokeWidth = 22f
             )
         )
         shockwaves.add(
             Shockwave(
                 x = player.x,
                 y = player.y,
-                radius = 10f,
-                maxRadius = 620f,
-                life = 0.42f,
-                maxLife = 0.42f,
+                radius = 12f,
+                maxRadius = 640f,
+                life = 0.44f,
+                maxLife = 0.44f,
                 colorArgb = GameConstants.COLOR_VIOLET,
-                strokeWidth = 10f
+                strokeWidth = 12f
             )
         )
 
-        // Convert every enemy bullet into bonus sparks
+        // Cancel active sniper/boss beams
+        laserBeams.clear()
+
+        // Convert every enemy bullet into bonus sparks & score
         val bulletIterator = bullets.iterator()
         var clearedBullets = 0
         while (bulletIterator.hasNext()) {
@@ -234,19 +315,52 @@ class GameEngine(
             }
         }
         if (clearedBullets > 0) {
-            addScore(clearedBullets * 15)
+            addScore(clearedBullets * 20)
         }
 
         // Damage all enemies on screen
         val copy = ArrayList(enemies)
         for (enemy in copy) {
-            val dmg = if (enemy.type == EnemyType.BOSS) 12 else 10
+            val dmg = when (enemy.type) {
+                EnemyType.BOSS -> 20
+                EnemyType.MINI_BOSS -> 16
+                else -> 14
+            }
             damageEnemy(enemy, dmg, isEmp = true)
         }
 
-        addFloatingText(player.x, player.y - 80f, "EMP PATLAMASI!", GameConstants.COLOR_CYAN, 1.35f)
+        addFloatingText(player.x, player.y - 84f, "EMP PATLAMASI!", GameConstants.COLOR_CYAN, 1.4f)
         emit(GameEvent.EMP_BLAST)
         return true
+    }
+
+    fun triggerOverdrive(): Boolean {
+        if (phase != GamePhase.PLAYING) return false
+        if (player.overdriveCharge < GameConstants.OVERDRIVE_MAX || player.overdriveTimer > 0f) return false
+
+        activateOverdrive()
+        return true
+    }
+
+    private fun activateOverdrive() {
+        player.overdriveCharge = 0f
+        player.overdriveTimer = GameConstants.OVERDRIVE_DURATION
+        shakeIntensity = max(shakeIntensity, 16f)
+        ambientFlash = 0.32f
+        shockwaves.add(
+            Shockwave(
+                x = player.x,
+                y = player.y,
+                radius = 24f,
+                maxRadius = 560f,
+                life = 0.50f,
+                maxLife = 0.50f,
+                colorArgb = GameConstants.COLOR_AMBER,
+                strokeWidth = 14f
+            )
+        )
+        addFloatingText(player.x, player.y - 86f, "OVERDRIVE!", GameConstants.COLOR_AMBER, 1.42f)
+        emit(GameEvent.OVERDRIVE_START)
     }
 
     fun drainEvents(): List<GameEvent> {
@@ -256,36 +370,39 @@ class GameEngine(
         return out
     }
 
+    fun isBossActive(): Boolean = bossActive || enemies.any { it.type == EnemyType.BOSS || it.type == EnemyType.MINI_BOSS }
+
     fun step(rawDt: Float) {
         val dt = rawDt.coerceIn(0f, 0.05f)
         worldTime += dt
 
-        // Background always feels alive (even on menu/game over)
+        val overdriveActive = player.overdriveTimer > 0f
+        // Enemies & enemy bullets slow down during Overdrive!
+        val enemyDt = if (overdriveActive) dt * 0.42f else dt
+
         val scrollMultiplier = when (phase) {
-            GamePhase.PLAYING -> 1f + min(wave - 1, 10) * 0.08f
+            GamePhase.PLAYING -> (1f + min(wave - 1, 12) * 0.08f) * if (overdriveActive) 0.58f else 1f
             GamePhase.PAUSED -> 0f
-            GamePhase.MENU -> 0.55f
+            GamePhase.MENU, GamePhase.HANGAR -> 0.55f
             GamePhase.GAME_OVER -> 0.25f
         }
-        updateStars(dt, scrollMultiplier)
-        gridOffset = (gridOffset + dt * 210f * scrollMultiplier) % 120f
+        updateAtmosphere(dt, scrollMultiplier, overdriveActive)
+        gridOffset = (gridOffset + dt * 215f * scrollMultiplier) % 120f
 
         if (phase == GamePhase.PAUSED) return
 
         updateShake(dt)
-        if (ambientFlash > 0f) {
-            ambientFlash = max(0f, ambientFlash - dt * 1.4f)
-        }
+        if (ambientFlash > 0f) ambientFlash = max(0f, ambientFlash - dt * 1.4f)
+        if (hitVignetteAlpha > 0f) hitVignetteAlpha = max(0f, hitVignetteAlpha - dt * 1.6f)
         updateParticles(dt)
         updateShockwaves(dt)
         updateFloatingTexts(dt)
 
-        if (phase == GamePhase.MENU) {
-            // Gentle idle hover
+        if (phase == GamePhase.MENU || phase == GamePhase.HANGAR) {
             player.thrusterPhase += dt * 22f
-            player.x = GameConstants.WORLD_W / 2f + sin(worldTime * 1.1f) * 140f
-            player.y = worldH * 0.72f + cos(worldTime * 1.7f) * 26f
-            player.tilt = (cos(worldTime * 1.1f) * 0.45f).coerceIn(-1f, 1f)
+            player.x = GameConstants.WORLD_W / 2f + sin(worldTime * 1.0f) * 145f
+            player.y = worldH * 0.72f + cos(worldTime * 1.6f) * 26f
+            player.tilt = (cos(worldTime * 1.0f) * 0.45f).coerceIn(-1f, 1f)
             return
         }
 
@@ -293,7 +410,6 @@ class GameEngine(
             return
         }
 
-        // Brief impact hitstop keeps explosions punchy
         if (hitstopTimer > 0f) {
             hitstopTimer = max(0f, hitstopTimer - dt)
             return
@@ -301,35 +417,51 @@ class GameEngine(
 
         if (bannerTimer > 0f) {
             bannerTimer = max(0f, bannerTimer - dt)
-            if (bannerTimer <= 0f) bannerText = null
+            if (bannerTimer <= 0f) {
+                bannerText = null
+                bannerSubtext = null
+            }
         }
 
         updatePlayer(dt)
         updateCombo(dt)
-        updateSpawner(dt)
-        updateBullets(dt)
-        updateEnemies(dt)
-        updatePowerUps(dt)
+        updateSpawner(enemyDt)
+        updateBullets(dt, enemyDt)
+        updateMissiles(dt)
+        updateLaserBeams(enemyDt)
+        updateEnemies(enemyDt)
+        updatePowerUps(enemyDt)
+        updateCreditOrbs(dt)
         checkCollisions()
     }
 
     fun getHudSnapshot(): HudSnapshot {
-        val boss = enemies.firstOrNull { it.type == EnemyType.BOSS }
+        val boss = enemies.firstOrNull { it.type == EnemyType.BOSS || it.type == EnemyType.MINI_BOSS }
         val bannerAlpha = if (bannerTimer > 0f && bannerDuration > 0f) {
             val t = bannerTimer / bannerDuration
             when {
-                t > 0.8f -> (1f - t) / 0.2f
+                t > 0.80f -> (1f - t) / 0.20f
                 t < 0.25f -> t / 0.25f
                 else -> 1f
             }.coerceIn(0f, 1f)
         } else {
             0f
         }
+        val sector = currentSector()
+        val bossLabel = when (boss?.type) {
+            EnemyType.BOSS -> sector.bossName
+            EnemyType.MINI_BOSS -> "MİNİ-BOSS"
+            else -> null
+        }
         return HudSnapshot(
             phase = phase,
+            mode = mode,
+            sectorIndex = sector.index,
+            sectorName = sector.name,
             score = score,
             highScore = highScore,
             isNewRecord = isNewRecord,
+            creditsEarnedRun = creditsEarnedRun,
             wave = wave,
             bestWave = bestWave,
             lives = player.lives,
@@ -339,20 +471,27 @@ class GameEngine(
             maxCombo = maxCombo,
             comboProgress = (comboTimer / GameConstants.COMBO_WINDOW).coerceIn(0f, 1f),
             empCharge = player.empCharge.coerceIn(0f, GameConstants.EMP_MAX),
+            overdriveCharge = player.overdriveCharge.coerceIn(0f, GameConstants.OVERDRIVE_MAX),
+            overdriveActive = player.overdriveTimer > 0f,
+            overdriveProgress = (player.overdriveTimer / GameConstants.OVERDRIVE_DURATION).coerceIn(0f, 1f),
             tripleShotProgress = (player.tripleShotTimer / GameConstants.TRIPLE_DURATION).coerceIn(0f, 1f),
             rapidFireProgress = (player.rapidFireTimer / GameConstants.RAPID_DURATION).coerceIn(0f, 1f),
             destroyedCount = destroyedCount,
+            bossName = bossLabel,
+            bossPhase = boss?.bossPhase ?: 1,
             bossHpProgress = boss?.let { (it.hp.toFloat() / it.maxHp.toFloat()).coerceIn(0f, 1f) },
             bannerText = bannerText,
-            bannerAlpha = bannerAlpha
+            bannerSubtext = bannerSubtext,
+            bannerAlpha = bannerAlpha,
+            waveProgress = if (waveKillsTarget > 0) (waveKills.toFloat() / waveKillsTarget.toFloat()).coerceIn(0f, 1f) else 0f
         )
     }
 
-    // --- Internal helpers ---
+    // --- Player, Weapons, Missiles, Drones ---
 
     private fun updatePlayer(dt: Float) {
         val prevX = player.x
-        val followRate = 1f - kotlin.math.exp(-18f * dt)
+        val followRate = 1f - exp(-18f * dt)
         player.x += (player.targetX - player.x) * followRate
         player.y += (player.targetY - player.y) * followRate
         player.x = player.x.coerceIn(48f, GameConstants.WORLD_W - 48f)
@@ -361,57 +500,172 @@ class GameEngine(
         player.vx = if (dt > 0.0001f) (player.x - prevX) / dt else 0f
         val targetTilt = (player.vx / 1400f).coerceIn(-1f, 1f)
         player.tilt += (targetTilt - player.tilt) * min(1f, dt * 14f)
-        player.thrusterPhase += dt * (24f + if (player.rapidFireTimer > 0f) 10f else 0f)
+        player.thrusterPhase += dt * (26f + if (player.rapidFireTimer > 0f || player.overdriveTimer > 0f) 12f else 0f)
 
-        if (player.invulnerableTimer > 0f) {
-            player.invulnerableTimer = max(0f, player.invulnerableTimer - dt)
-        }
-        if (player.tripleShotTimer > 0f) {
-            player.tripleShotTimer = max(0f, player.tripleShotTimer - dt)
-        }
-        if (player.rapidFireTimer > 0f) {
-            player.rapidFireTimer = max(0f, player.rapidFireTimer - dt)
+        // Subtle thruster exhaust particles
+        if (random.nextFloat() < 0.55f && particles.size < 290) {
+            particles.add(
+                Particle(
+                    x = player.x + (random.nextFloat() - 0.5f) * 14f,
+                    y = player.y + 34f,
+                    vx = (random.nextFloat() - 0.5f) * 45f,
+                    vy = 160f + random.nextFloat() * 110f,
+                    size = 4f + random.nextFloat() * 4f,
+                    colorArgb = if (player.overdriveTimer > 0f) GameConstants.COLOR_AMBER else loadout.ship.accentColorArgb,
+                    life = 0.22f,
+                    maxLife = 0.22f,
+                    drag = 0.92f
+                )
+            )
         }
 
-        // Auto-fire lasers
+        if (player.invulnerableTimer > 0f) player.invulnerableTimer = max(0f, player.invulnerableTimer - dt)
+        if (player.tripleShotTimer > 0f) player.tripleShotTimer = max(0f, player.tripleShotTimer - dt)
+        if (player.rapidFireTimer > 0f) player.rapidFireTimer = max(0f, player.rapidFireTimer - dt)
+        if (player.overdriveTimer > 0f) player.overdriveTimer = max(0f, player.overdriveTimer - dt)
+
+        // Auto-fire primary weapon
         player.fireCooldown -= dt
         if (player.fireCooldown <= 0f) {
-            val baseInterval = 0.165f
-            player.fireCooldown = if (player.rapidFireTimer > 0f) baseInterval * 0.56f else baseInterval
+            val fireRateUpgrade = 1f + loadout.level(UpgradeType.FIRE_RATE) * 0.11f
+            val totalRate = loadout.ship.baseFireRateMult * fireRateUpgrade *
+                (if (player.rapidFireTimer > 0f) 1.55f else 1f) *
+                (if (player.overdriveTimer > 0f) 1.38f else 1f)
+            player.fireCooldown = (0.175f / totalRate).coerceAtLeast(0.062f)
             firePlayerWeapon()
+        }
+
+        // Homing missiles (upgradeable)
+        val missileLevel = loadout.level(UpgradeType.MISSILES)
+        if (missileLevel > 0) {
+            player.missileCooldown -= dt
+            if (player.missileCooldown <= 0f && enemies.isNotEmpty()) {
+                val baseInterval = (3.4f - missileLevel * 0.45f).coerceAtLeast(1.35f)
+                player.missileCooldown = if (player.overdriveTimer > 0f) baseInterval * 0.65f else baseInterval
+                fireHomingMissiles(missileLevel)
+            }
+        }
+
+        // Orbital drones (upgradeable)
+        val drones = droneCount()
+        if (drones > 0) {
+            player.droneFireCooldown -= dt
+            if (player.droneFireCooldown <= 0f && enemies.isNotEmpty()) {
+                player.droneFireCooldown = if (player.overdriveTimer > 0f) 0.34f else 0.56f
+                val dmg = max(1, (1 + loadout.level(UpgradeType.WEAPON) / 2))
+                for ((dx, dy) in dronePositions()) {
+                    bullets.add(
+                        Bullet(dx, dy - 14f, 0f, -1300f, 6.5f, dmg, true, GameConstants.COLOR_VIOLET)
+                    )
+                }
+            }
         }
     }
 
     private fun firePlayerWeapon() {
-        val bulletSpeed = -1380f
+        val bulletSpeed = -1420f
         val muzzleY = player.y - 38f
+        val weaponLvl = loadout.level(UpgradeType.WEAPON)
+        val dmg = max(1, ((1 + weaponLvl * 0.55f) * loadout.ship.baseDamageMult).toInt())
+        val radius = 8f + weaponLvl * 0.7f
+        val mainColor = when {
+            player.overdriveTimer > 0f -> GameConstants.COLOR_AMBER
+            weaponLvl >= 4 -> GameConstants.COLOR_MAGENTA
+            player.rapidFireTimer > 0f -> GameConstants.COLOR_AMBER
+            else -> loadout.ship.primaryColorArgb
+        }
+
         if (player.tripleShotTimer > 0f) {
-            bullets.add(
-                Bullet(player.x, muzzleY, 0f, bulletSpeed, 10f, 1, true, GameConstants.COLOR_CYAN)
-            )
-            bullets.add(
-                Bullet(player.x - 20f, muzzleY + 10f, -210f, bulletSpeed * 0.96f, 9f, 1, true, GameConstants.COLOR_VIOLET)
-            )
-            bullets.add(
-                Bullet(player.x + 20f, muzzleY + 10f, 210f, bulletSpeed * 0.96f, 9f, 1, true, GameConstants.COLOR_VIOLET)
-            )
-        } else if (player.rapidFireTimer > 0f) {
-            bullets.add(
-                Bullet(player.x - 14f, muzzleY + 4f, 0f, bulletSpeed * 1.12f, 9f, 1, true, GameConstants.COLOR_AMBER)
-            )
-            bullets.add(
-                Bullet(player.x + 14f, muzzleY + 4f, 0f, bulletSpeed * 1.12f, 9f, 1, true, GameConstants.COLOR_AMBER)
-            )
+            bullets.add(Bullet(player.x, muzzleY, 0f, bulletSpeed, radius + 1.5f, dmg, true, mainColor))
+            bullets.add(Bullet(player.x - 20f, muzzleY + 10f, -220f, bulletSpeed * 0.96f, radius, dmg, true, GameConstants.COLOR_VIOLET))
+            bullets.add(Bullet(player.x + 20f, muzzleY + 10f, 220f, bulletSpeed * 0.96f, radius, dmg, true, GameConstants.COLOR_VIOLET))
+            if (weaponLvl >= 3) {
+                bullets.add(Bullet(player.x - 32f, muzzleY + 16f, -380f, bulletSpeed * 0.92f, radius - 1f, dmg, true, GameConstants.COLOR_CYAN))
+                bullets.add(Bullet(player.x + 32f, muzzleY + 16f, 380f, bulletSpeed * 0.92f, radius - 1f, dmg, true, GameConstants.COLOR_CYAN))
+            }
+        } else if (loadout.ship == ShipId.VALKYRIE && weaponLvl >= 2) {
+            bullets.add(Bullet(player.x - 16f, muzzleY + 4f, -45f, bulletSpeed * 1.08f, radius, dmg, true, mainColor))
+            bullets.add(Bullet(player.x, muzzleY - 6f, 0f, bulletSpeed * 1.12f, radius + 1f, dmg, true, GameConstants.COLOR_WHITE))
+            bullets.add(Bullet(player.x + 16f, muzzleY + 4f, 45f, bulletSpeed * 1.08f, radius, dmg, true, mainColor))
         } else {
-            bullets.add(
-                Bullet(player.x - 13f, muzzleY + 6f, 0f, bulletSpeed, 8f, 1, true, GameConstants.COLOR_CYAN)
-            )
-            bullets.add(
-                Bullet(player.x + 13f, muzzleY + 6f, 0f, bulletSpeed, 8f, 1, true, GameConstants.COLOR_CYAN)
-            )
+            bullets.add(Bullet(player.x - 13f, muzzleY + 6f, 0f, bulletSpeed, radius, dmg, true, mainColor))
+            bullets.add(Bullet(player.x + 13f, muzzleY + 6f, 0f, bulletSpeed, radius, dmg, true, mainColor))
         }
         emit(GameEvent.LASER_SHOT)
     }
+
+    private fun fireHomingMissiles(level: Int) {
+        val count = if (level >= 3) 2 else 1
+        val dmg = 3 + level * 2
+        for (i in 0 until count) {
+            val side = if (count == 1) (if (random.nextBoolean()) -1f else 1f) else (if (i == 0) -1f else 1f)
+            val startAngle = (-PI / 2.0 + side * 0.45).toFloat()
+            missiles.add(
+                HomingMissile(
+                    x = player.x + side * 28f,
+                    y = player.y - 10f,
+                    vx = cos(startAngle) * 520f,
+                    vy = sin(startAngle) * 520f,
+                    angle = startAngle,
+                    damage = dmg
+                )
+            )
+        }
+        emit(GameEvent.MISSILE_LAUNCH)
+    }
+
+    private fun updateMissiles(dt: Float) {
+        val it = missiles.iterator()
+        while (it.hasNext()) {
+            val m = it.next()
+            m.life -= dt
+            if (m.life <= 0f) {
+                it.remove()
+                continue
+            }
+
+            // Pick target
+            var target = enemies.firstOrNull { it.id == m.targetId }
+            if (target == null) {
+                target = enemies.minByOrNull { hypot(it.x - m.x, it.y - m.y) }
+                m.targetId = target?.id ?: -1L
+            }
+
+            val speed = 820f
+            if (target != null) {
+                val desiredAngle = atan2(target.y - m.y, target.x - m.x)
+                var diff = desiredAngle - m.angle
+                while (diff > PI) diff -= (2.0 * PI).toFloat()
+                while (diff < -PI) diff += (2.0 * PI).toFloat()
+                val turnRate = 6.5f * dt
+                m.angle += diff.coerceIn(-turnRate, turnRate)
+            }
+            m.vx = cos(m.angle) * speed
+            m.vy = sin(m.angle) * speed
+            m.x += m.vx * dt
+            m.y += m.vy * dt
+
+            m.trail.add(TrailPoint(m.x, m.y))
+            if (m.trail.size > 10) m.trail.removeAt(0)
+
+            // Check hit
+            var hit = false
+            for (i in enemies.indices) {
+                val e = enemies[i]
+                if (hypot(m.x - e.x, m.y - e.y) < e.radius + 18f) {
+                    hit = true
+                    spawnBurst(m.x, m.y, GameConstants.COLOR_RED, 10, 260f)
+                    damageEnemy(e, m.damage, isEmp = false)
+                    break
+                }
+            }
+            if (hit || m.y < -120f || m.y > worldH + 120f || m.x < -120f || m.x > GameConstants.WORLD_W + 120f) {
+                it.remove()
+            }
+        }
+    }
+
+    // --- Spawning & Waves ---
 
     private fun updateCombo(dt: Float) {
         if (combo > 1) {
@@ -426,17 +680,30 @@ class GameEngine(
     private fun updateSpawner(dt: Float) {
         if (bossActive) return
 
-        // Check if it's boss wave
+        if (mode == GameMode.BOSS_RUSH) {
+            if (enemies.none { it.type == EnemyType.BOSS }) {
+                spawnBoss()
+            }
+            return
+        }
+
+        // Boss on wave 5, 10, 15...
         if (wave % 5 == 0 && enemies.none { it.type == EnemyType.BOSS }) {
             spawnBoss()
+            return
+        }
+
+        // Mini-Boss at wave 3, 8, 13... in Sector mode
+        if (mode == GameMode.SECTOR && wave % 5 == 3 && !miniBossSpawnedThisWave && waveKills >= waveKillsTarget / 2) {
+            spawnMiniBoss()
             return
         }
 
         spawnTimer -= dt
         if (spawnTimer <= 0f) {
             spawnWaveEntity()
-            val baseInterval = (0.98f - wave * 0.055f).coerceAtLeast(0.32f)
-            spawnTimer = baseInterval * (0.78f + random.nextFloat() * 0.44f)
+            val baseInterval = (0.94f - wave * 0.05f).coerceAtLeast(0.28f)
+            spawnTimer = baseInterval * (0.76f + random.nextFloat() * 0.44f)
         }
     }
 
@@ -444,28 +711,85 @@ class GameEngine(
         val margin = 78f
         val x = margin + random.nextFloat() * (GameConstants.WORLD_W - margin * 2f)
         val roll = random.nextFloat()
-        val speedScale = 1f + min(wave - 1, 14) * 0.055f
+        val speedScale = 1f + min(wave - 1, 16) * 0.058f
 
         val enemy = when {
-            wave >= 3 && roll < 0.17f -> {
-                val hp = 4 + wave / 2
+            wave >= 3 && roll < 0.12f -> {
+                // Telegraphed Sniper Laser Ship
+                val hp = 3 + wave / 3
+                Enemy(
+                    id = nextEnemyId++,
+                    type = EnemyType.SNIPER,
+                    x = x,
+                    y = -65f,
+                    vx = 0f,
+                    vy = 140f * speedScale,
+                    baseX = x,
+                    radius = 38f,
+                    hp = hp,
+                    maxHp = hp,
+                    scoreValue = 280,
+                    creditValue = 16,
+                    laserTimer = 2.0f + random.nextFloat() * 1.2f
+                )
+            }
+            wave >= 2 && roll < 0.25f -> {
+                // Splitter Drone
+                val hp = 3 + wave / 4
+                Enemy(
+                    id = nextEnemyId++,
+                    type = EnemyType.SPLITTER,
+                    x = x,
+                    y = -60f,
+                    vx = (random.nextFloat() - 0.5f) * 80f,
+                    vy = 185f * speedScale,
+                    baseX = x,
+                    radius = 40f,
+                    hp = hp,
+                    maxHp = hp,
+                    scoreValue = 220,
+                    creditValue = 12,
+                    rotationSpeed = 70f
+                )
+            }
+            wave >= 2 && roll < 0.39f -> {
+                // Aggressive Chaser
+                val hp = 2 + wave / 5
+                Enemy(
+                    id = nextEnemyId++,
+                    type = EnemyType.CHASER,
+                    x = x,
+                    y = -50f,
+                    vx = 0f,
+                    vy = 290f * speedScale,
+                    baseX = x,
+                    radius = 28f,
+                    hp = hp,
+                    maxHp = hp,
+                    scoreValue = 180,
+                    creditValue = 10
+                )
+            }
+            wave >= 3 && roll < 0.52f -> {
+                val hp = 5 + wave / 2
                 Enemy(
                     id = nextEnemyId++,
                     type = EnemyType.TANK,
                     x = x,
                     y = -75f,
-                    vx = (random.nextFloat() - 0.5f) * 40f,
+                    vx = (random.nextFloat() - 0.5f) * 45f,
                     vy = 135f * speedScale,
                     baseX = x,
                     radius = 52f,
                     hp = hp,
                     maxHp = hp,
-                    scoreValue = 260,
+                    scoreValue = 300,
+                    creditValue = 18,
                     fireTimer = 1.4f + random.nextFloat() * 0.8f
                 )
             }
-            wave >= 2 && roll < 0.43f -> {
-                val hp = 2 + (wave / 6)
+            roll < 0.68f -> {
+                val hp = 2 + (wave / 5)
                 Enemy(
                     id = nextEnemyId++,
                     type = EnemyType.INTERCEPTOR,
@@ -477,12 +801,13 @@ class GameEngine(
                     radius = 36f,
                     hp = hp,
                     maxHp = hp,
-                    scoreValue = 160,
+                    scoreValue = 170,
+                    creditValue = 9,
                     fireTimer = 1.2f + random.nextFloat() * 1.1f,
                     phaseOffset = random.nextFloat() * (PI.toFloat() * 2f)
                 )
             }
-            roll < 0.62f -> {
+            roll < 0.82f -> {
                 val size = 34f + random.nextFloat() * 16f
                 val hp = if (size > 44f) 3 else 2
                 Enemy(
@@ -491,12 +816,13 @@ class GameEngine(
                     x = x,
                     y = -65f,
                     vx = (random.nextFloat() - 0.5f) * 90f,
-                    vy = (190f + random.nextFloat() * 90f) * speedScale,
+                    vy = (195f + random.nextFloat() * 90f) * speedScale,
                     baseX = x,
                     radius = size,
                     hp = hp,
                     maxHp = hp,
                     scoreValue = 110,
+                    creditValue = 6,
                     rotation = random.nextFloat() * 360f,
                     rotationSpeed = (random.nextFloat() - 0.5f) * 180f
                 )
@@ -507,47 +833,82 @@ class GameEngine(
                     type = EnemyType.SCOUT,
                     x = x,
                     y = -48f,
-                    vx = (random.nextFloat() - 0.5f) * 55f,
-                    vy = (280f + random.nextFloat() * 65f) * speedScale,
+                    vx = (random.nextFloat() - 0.5f) * 60f,
+                    vy = (285f + random.nextFloat() * 65f) * speedScale,
                     baseX = x,
                     radius = 30f,
                     hp = 1,
                     maxHp = 1,
                     scoreValue = 100,
-                    fireTimer = 1.5f + random.nextFloat() * 1.5f
+                    creditValue = 6,
+                    fireTimer = 1.5f + random.nextFloat() * 1.4f
                 )
             }
         }
         enemies.add(enemy)
     }
 
+    private fun spawnMiniBoss() {
+        miniBossSpawnedThisWave = true
+        bossActive = true
+        val hp = 26 + wave * 6
+        enemies.add(
+            Enemy(
+                id = nextEnemyId++,
+                type = EnemyType.MINI_BOSS,
+                x = GameConstants.WORLD_W / 2f,
+                y = -110f,
+                vx = 200f,
+                vy = 180f,
+                baseX = GameConstants.WORLD_W / 2f,
+                radius = 66f,
+                hp = hp,
+                maxHp = hp,
+                scoreValue = 950 + wave * 120,
+                creditValue = 65,
+                fireTimer = 1.2f,
+                laserTimer = 3.6f
+            )
+        )
+        showBanner("MİNİ-BOSS", "HAZIRLAN!", 1.9f)
+        emit(GameEvent.BOSS_ALERT)
+    }
+
     private fun spawnBoss() {
         bossActive = true
-        val bossHp = 28 + wave * 8
+        val sector = currentSector()
+        val rushScale = if (mode == GameMode.BOSS_RUSH) 1.25f else 1.0f
+        val bossHp = ((42 + wave * 14) * rushScale).toInt()
         enemies.add(
             Enemy(
                 id = nextEnemyId++,
                 type = EnemyType.BOSS,
                 x = GameConstants.WORLD_W / 2f,
-                y = -130f,
+                y = -140f,
                 vx = 185f,
                 vy = 160f,
                 baseX = GameConstants.WORLD_W / 2f,
-                radius = 88f,
+                radius = 96f,
                 hp = bossHp,
                 maxHp = bossHp,
-                scoreValue = 1500 + wave * 250,
-                fireTimer = 1.4f
+                scoreValue = 2200 + wave * 350,
+                creditValue = if (mode == GameMode.BOSS_RUSH) 160 else 120,
+                fireTimer = 1.25f,
+                laserTimer = 3.8f,
+                bossPhase = 1
             )
         )
-        showBanner("BOSS GELİYOR!", 2.0f)
+        showBanner(sector.bossName, "SEKTÖR ${sector.index} BOSS", 2.2f)
         emit(GameEvent.BOSS_ALERT)
     }
 
-    private fun updateBullets(dt: Float) {
+    // --- Entity Updates ---
+
+    private fun updateBullets(playerDt: Float, enemyDt: Float) {
         val it = bullets.iterator()
         while (it.hasNext()) {
             val b = it.next()
+            val dt = if (b.fromPlayer) playerDt else enemyDt
             b.x += b.vx * dt
             b.y += b.vy * dt
             b.life -= dt
@@ -557,14 +918,40 @@ class GameEngine(
         }
     }
 
+    private fun updateLaserBeams(dt: Float) {
+        val it = laserBeams.iterator()
+        while (it.hasNext()) {
+            val beam = it.next()
+            val owner = enemies.firstOrNull { e -> e.id == beam.ownerId }
+            if (owner != null) {
+                beam.x = owner.x
+                beam.yStart = owner.y + owner.radius * 0.65f
+            } else {
+                it.remove()
+                continue
+            }
+
+            if (beam.warningTimer > 0f) {
+                beam.warningTimer = max(0f, beam.warningTimer - dt)
+            } else {
+                beam.activeTimer -= dt
+                // Collision with player while beam is firing
+                if (player.y > beam.yStart && abs(player.x - beam.x) < (beam.width * 0.5f + player.radius * 0.52f)) {
+                    handlePlayerHit()
+                }
+                if (beam.activeTimer <= 0f) {
+                    it.remove()
+                }
+            }
+        }
+    }
+
     private fun updateEnemies(dt: Float) {
         val it = enemies.iterator()
         while (it.hasNext()) {
             val e = it.next()
             e.age += dt
-            if (e.hitFlashTimer > 0f) {
-                e.hitFlashTimer = max(0f, e.hitFlashTimer - dt)
-            }
+            if (e.hitFlashTimer > 0f) e.hitFlashTimer = max(0f, e.hitFlashTimer - dt)
 
             when (e.type) {
                 EnemyType.SCOUT -> {
@@ -579,16 +966,56 @@ class GameEngine(
                         }
                     }
                 }
+                EnemyType.CHASER -> {
+                    val dx = player.x - e.x
+                    val dy = max(80f, player.y - e.y)
+                    val desiredVx = (dx / max(120f, hypot(dx, dy))) * 340f
+                    e.vx += (desiredVx - e.vx) * min(1f, dt * 4.5f)
+                    e.x += e.vx * dt
+                    e.y += e.vy * dt
+                    e.rotation = atan2(e.vy, e.vx) * 57.2958f - 90f
+                }
+                EnemyType.SNIPER -> {
+                    val targetY = 260f + (e.id % 3) * 70f
+                    if (e.y < targetY) {
+                        e.y += e.vy * dt
+                    } else {
+                        // Track player horizontally slowly
+                        val drift = (player.x - e.x).coerceIn(-120f, 120f)
+                        e.x = (e.x + drift * dt * 0.9f).coerceIn(72f, GameConstants.WORLD_W - 72f)
+                        e.laserTimer -= dt
+                        if (e.laserTimer <= 0f && laserBeams.none { b -> b.ownerId == e.id }) {
+                            e.laserTimer = 4.2f
+                            laserBeams.add(
+                                LaserBeam(
+                                    ownerId = e.id,
+                                    x = e.x,
+                                    yStart = e.y + e.radius * 0.7f,
+                                    width = 28f,
+                                    warningTimer = 1.05f,
+                                    warningDuration = 1.05f,
+                                    activeTimer = 0.45f,
+                                    colorArgb = GameConstants.COLOR_RED
+                                )
+                            )
+                            emit(GameEvent.LASER_CHARGE)
+                        }
+                    }
+                }
+                EnemyType.SPLITTER -> {
+                    e.x += e.vx * dt
+                    e.y += e.vy * dt
+                    e.rotation += e.rotationSpeed * dt
+                    if (e.x < 54f || e.x > GameConstants.WORLD_W - 54f) e.vx = -e.vx
+                }
                 EnemyType.INTERCEPTOR -> {
                     e.y += e.vy * dt
-                    e.x = (e.baseX + sin(e.age * 3.1f + e.phaseOffset) * 140f)
+                    e.x = (e.baseX + sin(e.age * 3.1f + e.phaseOffset) * 145f)
                         .coerceIn(48f, GameConstants.WORLD_W - 48f)
                     e.fireTimer -= dt
                     if (e.fireTimer <= 0f && e.y > 90f && e.y < worldH * 0.62f) {
-                        e.fireTimer = 1.85f
-                        bullets.add(
-                            Bullet(e.x, e.y + 30f, 0f, 520f + wave * 16f, 11f, 1, false, GameConstants.COLOR_VIOLET)
-                        )
+                        e.fireTimer = 1.8f
+                        bullets.add(Bullet(e.x, e.y + 30f, 0f, 520f + wave * 16f, 11f, 1, false, GameConstants.COLOR_VIOLET))
                     }
                 }
                 EnemyType.TANK -> {
@@ -597,11 +1024,11 @@ class GameEngine(
                     if (e.x < 68f || e.x > GameConstants.WORLD_W - 68f) e.vx = -e.vx
                     e.fireTimer -= dt
                     if (e.fireTimer <= 0f && e.y > 80f && e.y < worldH * 0.52f) {
-                        e.fireTimer = 2.0f
+                        e.fireTimer = 1.95f
                         val spd = 420f + wave * 10f
                         bullets.add(Bullet(e.x, e.y + 42f, 0f, spd, 12f, 1, false, GameConstants.COLOR_AMBER))
-                        bullets.add(Bullet(e.x - 16f, e.y + 38f, -155f, spd * 0.92f, 11f, 1, false, GameConstants.COLOR_AMBER))
-                        bullets.add(Bullet(e.x + 16f, e.y + 38f, 155f, spd * 0.92f, 11f, 1, false, GameConstants.COLOR_AMBER))
+                        bullets.add(Bullet(e.x - 16f, e.y + 38f, -160f, spd * 0.92f, 11f, 1, false, GameConstants.COLOR_AMBER))
+                        bullets.add(Bullet(e.x + 16f, e.y + 38f, 160f, spd * 0.92f, 11f, 1, false, GameConstants.COLOR_AMBER))
                     }
                 }
                 EnemyType.ASTEROID -> {
@@ -610,40 +1037,85 @@ class GameEngine(
                     e.rotation += e.rotationSpeed * dt
                     if (e.x < 42f || e.x > GameConstants.WORLD_W - 42f) e.vx = -e.vx
                 }
-                EnemyType.BOSS -> {
+                EnemyType.MINI_BOSS -> {
                     val targetY = 300f
                     if (e.y < targetY) {
                         e.y += e.vy * dt
                     } else {
                         e.x += e.vx * dt
-                        if (e.x < 130f) {
-                            e.x = 130f
-                            e.vx = abs(e.vx)
-                        } else if (e.x > GameConstants.WORLD_W - 130f) {
-                            e.x = GameConstants.WORLD_W - 130f
-                            e.vx = -abs(e.vx)
-                        }
-                        e.y = targetY + sin(e.age * 1.4f) * 28f
+                        if (e.x < 120f) { e.x = 120f; e.vx = abs(e.vx) }
+                        else if (e.x > GameConstants.WORLD_W - 120f) { e.x = GameConstants.WORLD_W - 120f; e.vx = -abs(e.vx) }
                     }
-                    e.rotation += dt * 52f
-                    e.patternTimer += dt
+                    e.rotation += dt * 75f
                     e.fireTimer -= dt
                     if (e.fireTimer <= 0f && e.y >= targetY - 40f) {
-                        val enraged = e.hp < e.maxHp * 0.45f
-                        e.fireTimer = if (enraged) 0.78f else 1.05f
-                        if ((e.patternTimer.toInt() % 3) == 0) {
-                            // Radial neon ring
-                            val count = if (enraged) 10 else 8
+                        e.fireTimer = 0.95f
+                        val spd = 410f
+                        for (i in -2..2) {
+                            bullets.add(Bullet(e.x + i * 16f, e.y + 40f, i * 105f, spd, 11f, 1, false, GameConstants.COLOR_VIOLET))
+                        }
+                    }
+                }
+                EnemyType.BOSS -> {
+                    val targetY = 310f
+                    if (e.y < targetY) {
+                        e.y += e.vy * dt
+                    } else {
+                        val speedBoost = if (e.bossPhase >= 2) 1.28f else 1.0f
+                        e.x += e.vx * speedBoost * dt
+                        if (e.x < 135f) { e.x = 135f; e.vx = abs(e.vx) }
+                        else if (e.x > GameConstants.WORLD_W - 135f) { e.x = GameConstants.WORLD_W - 135f; e.vx = -abs(e.vx) }
+                        e.y = targetY + sin(e.age * (1.4f + e.bossPhase * 0.35f)) * 30f
+                    }
+                    e.rotation += dt * (52f + e.bossPhase * 28f)
+                    e.patternTimer += dt
+
+                    // Phase 2 transition at 50% HP
+                    if (e.bossPhase == 1 && e.hp <= e.maxHp * 0.5f) {
+                        e.bossPhase = 2
+                        shakeIntensity = max(shakeIntensity, 24f)
+                        ambientFlash = 0.38f
+                        shockwaves.add(Shockwave(e.x, e.y, 40f, 380f, 0.5f, 0.5f, GameConstants.COLOR_AMBER, 14f))
+                        addFloatingText(e.x, e.y - 60f, "FAZ 2: ÖFKE!", GameConstants.COLOR_AMBER, 1.35f)
+                        emit(GameEvent.BOSS_PHASE)
+                    }
+
+                    // Boss telegraph laser in phase 2 (or occasionally phase 1)
+                    e.laserTimer -= dt
+                    if (e.laserTimer <= 0f && e.y >= targetY - 40f) {
+                        e.laserTimer = if (e.bossPhase >= 2) 3.8f else 5.8f
+                        laserBeams.add(
+                            LaserBeam(
+                                ownerId = e.id,
+                                x = e.x,
+                                yStart = e.y + e.radius * 0.72f,
+                                width = if (e.bossPhase >= 2) 48f else 36f,
+                                warningTimer = 1.0f,
+                                warningDuration = 1.0f,
+                                activeTimer = 0.65f,
+                                colorArgb = if (e.bossPhase >= 2) GameConstants.COLOR_AMBER else GameConstants.COLOR_RED
+                            )
+                        )
+                        emit(GameEvent.LASER_CHARGE)
+                    }
+
+                    e.fireTimer -= dt
+                    if (e.fireTimer <= 0f && e.y >= targetY - 40f) {
+                        val enraged = e.bossPhase >= 2
+                        e.fireTimer = if (enraged) 0.72f else 1.02f
+                        val modeIdx = (e.patternTimer.toInt() % 3)
+                        if (modeIdx == 0) {
+                            val count = if (enraged) 12 else 8
                             val angleStep = (PI * 2.0 / count).toFloat()
-                            val startAngle = e.age * 0.8f
+                            val startAngle = e.age * 0.9f
                             for (i in 0 until count) {
                                 val a = startAngle + i * angleStep
                                 bullets.add(
                                     Bullet(
-                                        x = e.x + cos(a) * 40f,
-                                        y = e.y + sin(a) * 40f,
-                                        vx = cos(a) * 340f,
-                                        vy = sin(a) * 340f,
+                                        x = e.x + cos(a) * 44f,
+                                        y = e.y + sin(a) * 44f,
+                                        vx = cos(a) * (if (enraged) 370f else 330f),
+                                        vy = sin(a) * (if (enraged) 370f else 330f),
                                         radius = 12f,
                                         damage = 1,
                                         fromPlayer = false,
@@ -651,16 +1123,34 @@ class GameEngine(
                                     )
                                 )
                             }
+                        } else if (modeIdx == 1) {
+                            fireAimedEnemyBullet(e.x - 42f, e.y + 48f, 490f, GameConstants.COLOR_AMBER)
+                            fireAimedEnemyBullet(e.x + 42f, e.y + 48f, 490f, GameConstants.COLOR_AMBER)
+                            if (enraged) {
+                                fireAimedEnemyBullet(e.x, e.y + 56f, 540f, GameConstants.COLOR_RED)
+                            }
                         } else {
-                            // Aimed twin volley
-                            fireAimedEnemyBullet(e.x - 36f, e.y + 48f, 470f, GameConstants.COLOR_AMBER)
-                            fireAimedEnemyBullet(e.x + 36f, e.y + 48f, 470f, GameConstants.COLOR_AMBER)
+                            // Spiral curtain
+                            for (k in -2..2) {
+                                bullets.add(
+                                    Bullet(
+                                        x = e.x + k * 24f,
+                                        y = e.y + 52f,
+                                        vx = k * 90f,
+                                        vy = 390f,
+                                        radius = 11f,
+                                        damage = 1,
+                                        fromPlayer = false,
+                                        colorArgb = GameConstants.COLOR_VIOLET
+                                    )
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (e.type != EnemyType.BOSS && e.y > worldH + 110f) {
+            if (e.type != EnemyType.BOSS && e.type != EnemyType.MINI_BOSS && e.y > worldH + 110f) {
                 it.remove()
             }
         }
@@ -671,16 +1161,7 @@ class GameEngine(
         val dy = player.y - sy
         val dist = max(1f, hypot(dx, dy))
         bullets.add(
-            Bullet(
-                x = sx,
-                y = sy,
-                vx = (dx / dist) * speed,
-                vy = (dy / dist) * speed,
-                radius = 11f,
-                damage = 1,
-                fromPlayer = false,
-                colorArgb = color
-            )
+            Bullet(sx, sy, (dx / dist) * speed, (dy / dist) * speed, 11f, 1, false, color)
         )
     }
 
@@ -690,14 +1171,47 @@ class GameEngine(
             val p = it.next()
             p.age += dt
             p.y += p.vy * dt
-            if (p.y > worldH + 90f) {
+            if (p.y > worldH + 90f) it.remove()
+        }
+    }
+
+    private fun updateCreditOrbs(dt: Float) {
+        val magnetRadius = 155f + loadout.level(UpgradeType.MAGNET) * 85f
+        val it = creditOrbs.iterator()
+        while (it.hasNext()) {
+            val c = it.next()
+            c.age += dt
+            val dx = player.x - c.x
+            val dy = player.y - c.y
+            val dist = hypot(dx, dy)
+            if (dist < magnetRadius || c.magnetized) {
+                c.magnetized = true
+                val pullSpeed = 980f
+                val d = max(1f, dist)
+                c.vx = (dx / d) * pullSpeed
+                c.vy = (dy / d) * pullSpeed
+            } else {
+                c.vx *= 0.94f
+                c.vy = min(220f, c.vy + 220f * dt)
+            }
+            c.x += c.vx * dt
+            c.y += c.vy * dt
+
+            if (dist < player.radius + 26f) {
+                creditsEarnedRun += c.value
+                addScore(c.value * 4)
+                emit(GameEvent.CREDIT_PICKUP)
+                it.remove()
+            } else if (c.y > worldH + 100f || c.age > 12f) {
                 it.remove()
             }
         }
     }
 
+    // --- Collisions & Damage ---
+
     private fun checkCollisions() {
-        // 1. Player bullets vs enemies
+        // Player bullets vs enemies
         val bIt = bullets.iterator()
         while (bIt.hasNext()) {
             val b = bIt.next()
@@ -705,8 +1219,7 @@ class GameEngine(
             var hit = false
             for (i in enemies.indices) {
                 val e = enemies[i]
-                val dist = hypot(b.x - e.x, b.y - e.y)
-                if (dist < b.radius + e.radius) {
+                if (hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
                     hit = true
                     spawnBurst(b.x, b.y, b.colorArgb, 3, 180f)
                     damageEnemy(e, b.damage, isEmp = false)
@@ -716,37 +1229,34 @@ class GameEngine(
             if (hit) bIt.remove()
         }
 
-        // 2. Enemy bullets vs player
+        // Enemy bullets vs player
         val ebIt = bullets.iterator()
         while (ebIt.hasNext()) {
             val b = ebIt.next()
             if (b.fromPlayer) continue
-            val dist = hypot(b.x - player.x, b.y - player.y)
-            if (dist < b.radius + player.radius * 0.68f) {
+            if (hypot(b.x - player.x, b.y - player.y) < b.radius + player.radius * 0.66f) {
                 ebIt.remove()
                 handlePlayerHit()
             }
         }
 
-        // 3. Enemies vs player
+        // Enemies vs player
         val eCopy = ArrayList(enemies)
         for (e in eCopy) {
             if (!enemies.contains(e)) continue
-            val dist = hypot(e.x - player.x, e.y - player.y)
-            if (dist < e.radius * 0.82f + player.radius * 0.68f) {
+            if (hypot(e.x - player.x, e.y - player.y) < e.radius * 0.80f + player.radius * 0.66f) {
                 handlePlayerHit()
-                if (e.type != EnemyType.BOSS) {
-                    damageEnemy(e, 10, isEmp = false)
+                if (e.type != EnemyType.BOSS && e.type != EnemyType.MINI_BOSS) {
+                    damageEnemy(e, 14, isEmp = false)
                 }
             }
         }
 
-        // 4. Power-ups vs player
+        // Power-ups vs player
         val pIt = powerUps.iterator()
         while (pIt.hasNext()) {
             val p = pIt.next()
-            val dist = hypot(p.x - player.x, p.y - player.y)
-            if (dist < p.radius + player.radius + 14f) {
+            if (hypot(p.x - player.x, p.y - player.y) < p.radius + player.radius + 16f) {
                 applyPowerUp(p.type, p.x, p.y)
                 pIt.remove()
             }
@@ -763,6 +1273,7 @@ class GameEngine(
         }
 
         enemies.remove(enemy)
+        laserBeams.removeAll { it.ownerId == enemy.id }
         destroyedCount++
 
         comboTimer = GameConstants.COMBO_WINDOW
@@ -774,59 +1285,121 @@ class GameEngine(
         val earned = enemy.scoreValue * combo
         addScore(earned)
 
-        val empGain = when (enemy.type) {
-            EnemyType.BOSS -> 45f
-            EnemyType.TANK -> 14f
-            EnemyType.INTERCEPTOR -> 9f
-            else -> 6f
+        // Drop credit orbs
+        val orbCount = when (enemy.type) {
+            EnemyType.BOSS -> 10
+            EnemyType.MINI_BOSS -> 6
+            EnemyType.TANK, EnemyType.SNIPER -> 3
+            else -> if (random.nextFloat() < 0.72f) 1 else 0
         }
-        val wasEmpReady = player.empCharge >= GameConstants.EMP_MAX
+        val perOrb = max(1, enemy.creditValue / max(1, orbCount))
+        repeat(orbCount) {
+            val ang = random.nextFloat() * (PI.toFloat() * 2f)
+            val spd = 80f + random.nextFloat() * 140f
+            creditOrbs.add(
+                CreditOrb(
+                    x = enemy.x,
+                    y = enemy.y,
+                    vx = cos(ang) * spd,
+                    vy = sin(ang) * spd - 60f,
+                    value = perOrb
+                )
+            )
+        }
+
+        // Charge EMP & Overdrive
         if (!isEmp) {
+            val empGain = when (enemy.type) {
+                EnemyType.BOSS -> 45f
+                EnemyType.MINI_BOSS -> 28f
+                EnemyType.TANK, EnemyType.SNIPER -> 13f
+                else -> 6f
+            }
+            val wasEmpReady = player.empCharge >= GameConstants.EMP_MAX
             player.empCharge = min(GameConstants.EMP_MAX, player.empCharge + empGain)
             if (!wasEmpReady && player.empCharge >= GameConstants.EMP_MAX) {
                 addFloatingText(player.x, player.y - 72f, "EMP HAZIR!", GameConstants.COLOR_CYAN, 1.15f)
+            }
+
+            if (player.overdriveTimer <= 0f) {
+                val odGain = when (enemy.type) {
+                    EnemyType.BOSS -> 40f
+                    EnemyType.MINI_BOSS -> 24f
+                    EnemyType.TANK, EnemyType.SNIPER -> 11f
+                    else -> 5f
+                }
+                val wasOdReady = player.overdriveCharge >= GameConstants.OVERDRIVE_MAX
+                player.overdriveCharge = min(GameConstants.OVERDRIVE_MAX, player.overdriveCharge + odGain)
+                if (!wasOdReady && player.overdriveCharge >= GameConstants.OVERDRIVE_MAX) {
+                    addFloatingText(player.x, player.y - 102f, "OVERDRIVE HAZIR!", GameConstants.COLOR_AMBER, 1.12f)
+                }
+            }
+        }
+
+        // Splitter splits into 2 fast scouts!
+        if (enemy.type == EnemyType.SPLITTER) {
+            for (side in listOf(-1f, 1f)) {
+                enemies.add(
+                    Enemy(
+                        id = nextEnemyId++,
+                        type = EnemyType.SCOUT,
+                        x = (enemy.x + side * 34f).coerceIn(48f, GameConstants.WORLD_W - 48f),
+                        y = enemy.y,
+                        vx = side * 140f,
+                        vy = 290f,
+                        baseX = enemy.x,
+                        radius = 24f,
+                        hp = 1,
+                        maxHp = 1,
+                        scoreValue = 70,
+                        creditValue = 4
+                    )
+                )
             }
         }
 
         val color = enemyColor(enemy.type)
         if (enemy.type == EnemyType.BOSS) {
             bossActive = false
-            shakeIntensity = max(shakeIntensity, 32f)
-            hitstopTimer = 0.07f
-            ambientFlash = 0.5f
-            spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_MAGENTA, 48, 520f)
-            spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_AMBER, 32, 420f)
-            shockwaves.add(
-                Shockwave(enemy.x, enemy.y, 40f, 480f, 0.65f, 0.65f, GameConstants.COLOR_MAGENTA, 18f)
-            )
-            addFloatingText(enemy.x, enemy.y, "+$earned", GameConstants.COLOR_AMBER, 1.55f)
+            shakeIntensity = max(shakeIntensity, 36f)
+            hitstopTimer = 0.08f
+            ambientFlash = 0.55f
+            spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_MAGENTA, 56, 560f)
+            spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_AMBER, 38, 460f)
+            shockwaves.add(Shockwave(enemy.x, enemy.y, 40f, 540f, 0.7f, 0.7f, GameConstants.COLOR_MAGENTA, 20f))
+            addFloatingText(enemy.x, enemy.y, "+$earned", GameConstants.COLOR_AMBER, 1.6f)
             emit(GameEvent.BOSS_EXPLODE)
 
-            // Reward boss kill with 2 pickups
-            spawnPowerUp(enemy.x - 45f, enemy.y, PowerUpType.REPAIR)
-            spawnPowerUp(enemy.x + 45f, enemy.y, PowerUpType.TRIPLE)
+            spawnPowerUp(enemy.x - 50f, enemy.y, PowerUpType.REPAIR)
+            spawnPowerUp(enemy.x + 50f, enemy.y, PowerUpType.TRIPLE)
             advanceWave()
+        } else if (enemy.type == EnemyType.MINI_BOSS) {
+            bossActive = false
+            shakeIntensity = max(shakeIntensity, 24f)
+            hitstopTimer = 0.05f
+            spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_VIOLET, 34, 420f)
+            shockwaves.add(Shockwave(enemy.x, enemy.y, 32f, 340f, 0.45f, 0.45f, GameConstants.COLOR_VIOLET, 12f))
+            addFloatingText(enemy.x, enemy.y, "+$earned", GameConstants.COLOR_VIOLET, 1.35f)
+            emit(GameEvent.ENEMY_EXPLODE)
+            spawnPowerUp(enemy.x, enemy.y, PowerUpType.OVERDRIVE)
+            waveKills += 4
+            if (waveKills >= waveKillsTarget) advanceWave()
         } else {
-            val burstCount = if (enemy.type == EnemyType.TANK) 22 else 13
-            spawnBurst(enemy.x, enemy.y, color, burstCount, if (enemy.type == EnemyType.TANK) 380f else 280f)
+            val burstCount = if (enemy.type == EnemyType.TANK || enemy.type == EnemyType.SNIPER) 24 else 14
+            spawnBurst(enemy.x, enemy.y, color, burstCount, if (enemy.type == EnemyType.TANK) 390f else 290f)
             shockwaves.add(
-                Shockwave(
-                    x = enemy.x,
-                    y = enemy.y,
-                    radius = enemy.radius * 0.4f,
-                    maxRadius = enemy.radius * 2.3f,
-                    life = 0.28f,
-                    maxLife = 0.28f,
-                    colorArgb = color,
-                    strokeWidth = 6f
-                )
+                Shockwave(enemy.x, enemy.y, enemy.radius * 0.4f, enemy.radius * 2.4f, 0.28f, 0.28f, color, 6f)
             )
             shakeIntensity = max(shakeIntensity, if (enemy.type == EnemyType.TANK) 12f else 5.5f)
             val label = if (combo >= 3) "+$earned x$combo" else "+$earned"
-            addFloatingText(enemy.x, enemy.y, label, if (combo >= 5) GameConstants.COLOR_AMBER else GameConstants.COLOR_WHITE, if (combo >= 5) 1.1f else 0.9f)
+            addFloatingText(
+                enemy.x, enemy.y, label,
+                if (combo >= 6) GameConstants.COLOR_AMBER else GameConstants.COLOR_WHITE,
+                if (combo >= 6) 1.15f else 0.9f
+            )
             emit(GameEvent.ENEMY_EXPLODE)
 
-            val dropChance = if (enemy.type == EnemyType.TANK) 0.36f else 0.12f
+            val dropChance = if (enemy.type == EnemyType.TANK || enemy.type == EnemyType.SNIPER) 0.36f else 0.13f
             if (random.nextFloat() < dropChance) {
                 spawnRandomPowerUp(enemy.x, enemy.y)
             }
@@ -841,10 +1414,15 @@ class GameEngine(
     private fun advanceWave() {
         wave++
         waveKills = 0
+        miniBossSpawnedThisWave = false
         waveKillsTarget = computeWaveTarget(wave)
         if (wave > bestWave) bestWave = wave
-        if (wave % 5 != 0) {
-            showBanner("DALGA $wave", 1.55f)
+
+        if (mode == GameMode.BOSS_RUSH) {
+            spawnBoss()
+        } else if (wave % 5 != 0) {
+            val sector = currentSector()
+            showBanner("DALGA $wave", sector.name, 1.65f)
             emit(GameEvent.WAVE_START)
         }
     }
@@ -856,11 +1434,9 @@ class GameEngine(
 
         if (player.hasShield) {
             player.hasShield = false
-            player.invulnerableTimer = 1.1f
+            player.invulnerableTimer = 1.15f
             shakeIntensity = max(shakeIntensity, 16f)
-            shockwaves.add(
-                Shockwave(player.x, player.y, 30f, 200f, 0.36f, 0.36f, GameConstants.COLOR_EMERALD, 10f)
-            )
+            shockwaves.add(Shockwave(player.x, player.y, 30f, 210f, 0.36f, 0.36f, GameConstants.COLOR_EMERALD, 10f))
             spawnBurst(player.x, player.y, GameConstants.COLOR_EMERALD, 18, 320f)
             addFloatingText(player.x, player.y - 60f, "KALKAN KIRILDI", GameConstants.COLOR_EMERALD, 1.0f)
             emit(GameEvent.SHIELD_BREAK)
@@ -871,22 +1447,23 @@ class GameEngine(
         combo = 1
         comboTimer = 0f
         player.invulnerableTimer = 1.85f
-        shakeIntensity = max(shakeIntensity, 24f)
+        shakeIntensity = max(shakeIntensity, 26f)
         hitstopTimer = 0.05f
-        ambientFlash = 0.35f
-        spawnBurst(player.x, player.y, GameConstants.COLOR_RED, 22, 340f)
+        ambientFlash = 0.30f
+        hitVignetteAlpha = 0.85f
+        spawnBurst(player.x, player.y, GameConstants.COLOR_RED, 24, 360f)
         emit(GameEvent.PLAYER_HIT)
 
         if (player.lives <= 0) {
             player.lives = 0
             phase = GamePhase.GAME_OVER
             bannerText = null
+            bannerSubtext = null
             bannerTimer = 0f
-            spawnBurst(player.x, player.y, GameConstants.COLOR_CYAN, 36, 480f)
-            spawnBurst(player.x, player.y, GameConstants.COLOR_MAGENTA, 36, 420f)
-            shockwaves.add(
-                Shockwave(player.x, player.y, 20f, 440f, 0.6f, 0.6f, GameConstants.COLOR_RED, 16f)
-            )
+            player.overdriveTimer = 0f
+            spawnBurst(player.x, player.y, GameConstants.COLOR_CYAN, 40, 500f)
+            spawnBurst(player.x, player.y, GameConstants.COLOR_MAGENTA, 40, 440f)
+            shockwaves.add(Shockwave(player.x, player.y, 20f, 460f, 0.65f, 0.65f, GameConstants.COLOR_RED, 18f))
             emit(GameEvent.GAME_OVER)
         }
     }
@@ -894,24 +1471,18 @@ class GameEngine(
     private fun spawnRandomPowerUp(x: Float, y: Float) {
         val roll = random.nextFloat()
         val type = when {
-            roll < 0.28f -> PowerUpType.TRIPLE
-            roll < 0.54f -> PowerUpType.RAPID
-            roll < 0.74f -> PowerUpType.SHIELD
-            roll < 0.89f -> PowerUpType.EMP_BOOST
+            roll < 0.24f -> PowerUpType.TRIPLE
+            roll < 0.46f -> PowerUpType.RAPID
+            roll < 0.64f -> PowerUpType.SHIELD
+            roll < 0.78f -> PowerUpType.EMP_BOOST
+            roll < 0.90f -> PowerUpType.OVERDRIVE
             else -> PowerUpType.REPAIR
         }
         spawnPowerUp(x, y, type)
     }
 
     private fun spawnPowerUp(x: Float, y: Float, type: PowerUpType) {
-        powerUps.add(
-            PowerUp(
-                x = x.coerceIn(58f, GameConstants.WORLD_W - 58f),
-                y = y,
-                vy = 185f,
-                type = type
-            )
-        )
+        powerUps.add(PowerUp(x.coerceIn(58f, GameConstants.WORLD_W - 58f), y, 185f, type = type))
     }
 
     private fun applyPowerUp(type: PowerUpType, x: Float, y: Float) {
@@ -933,23 +1504,23 @@ class GameEngine(
                     player.lives += 1
                     "+1 CAN!" to GameConstants.COLOR_MAGENTA
                 } else {
+                    creditsEarnedRun += 25
                     addScore(500)
                     "+500 BONUS!" to GameConstants.COLOR_MAGENTA
                 }
             }
             PowerUpType.EMP_BOOST -> {
-                val wasReady = player.empCharge >= GameConstants.EMP_MAX
-                player.empCharge = min(GameConstants.EMP_MAX, player.empCharge + 35f)
-                if (!wasReady && player.empCharge >= GameConstants.EMP_MAX) {
-                    "EMP HAZIR!" to GameConstants.COLOR_VIOLET
-                } else {
-                    "EMP +35%" to GameConstants.COLOR_VIOLET
-                }
+                player.empCharge = min(GameConstants.EMP_MAX, player.empCharge + 40f)
+                "EMP +40%" to GameConstants.COLOR_VIOLET
+            }
+            PowerUpType.OVERDRIVE -> {
+                activateOverdrive()
+                "OVERDRIVE!" to GameConstants.COLOR_AMBER
             }
         }
         addScore(120)
-        spawnBurst(x, y, color, 14, 240f)
-        addFloatingText(x, y - 24f, label, color, 1.08f)
+        spawnBurst(x, y, color, 16, 250f)
+        addFloatingText(x, y - 24f, label, color, 1.12f)
         emit(GameEvent.POWER_UP)
     }
 
@@ -961,16 +1532,15 @@ class GameEngine(
         }
     }
 
-    private fun showBanner(text: String, duration: Float) {
+    private fun showBanner(text: String, subtext: String?, duration: Float) {
         bannerText = text
+        bannerSubtext = subtext
         bannerDuration = duration
         bannerTimer = duration
     }
 
     private fun emit(event: GameEvent) {
-        if (pendingEvents.size < 32) {
-            pendingEvents.add(event)
-        }
+        if (pendingEvents.size < 40) pendingEvents.add(event)
     }
 
     private fun enemyColor(type: EnemyType): Long = when (type) {
@@ -978,86 +1548,101 @@ class GameEngine(
         EnemyType.INTERCEPTOR -> GameConstants.COLOR_VIOLET
         EnemyType.TANK -> GameConstants.COLOR_AMBER
         EnemyType.ASTEROID -> GameConstants.COLOR_SLATE
+        EnemyType.CHASER -> GameConstants.COLOR_RED
+        EnemyType.SNIPER -> GameConstants.COLOR_CYAN
+        EnemyType.SPLITTER -> GameConstants.COLOR_EMERALD
+        EnemyType.MINI_BOSS -> GameConstants.COLOR_VIOLET
         EnemyType.BOSS -> GameConstants.COLOR_RED
     }
 
     private fun spawnBurst(x: Float, y: Float, color: Long, count: Int, maxSpeed: Float) {
-        if (particles.size > 240) return
+        if (particles.size > 290) return
         for (i in 0 until count) {
             val angle = random.nextFloat() * (PI.toFloat() * 2f)
             val spd = (0.25f + random.nextFloat() * 0.75f) * maxSpeed
-            val life = 0.28f + random.nextFloat() * 0.34f
+            val life = 0.28f + random.nextFloat() * 0.36f
             particles.add(
-                Particle(
-                    x = x,
-                    y = y,
-                    vx = cos(angle) * spd,
-                    vy = sin(angle) * spd,
-                    size = 4f + random.nextFloat() * 8f,
-                    colorArgb = color,
-                    life = life,
-                    maxLife = life
-                )
+                Particle(x, y, cos(angle) * spd, sin(angle) * spd, 4f + random.nextFloat() * 8.5f, color, life, life)
             )
         }
     }
 
     private fun addFloatingText(x: Float, y: Float, text: String, color: Long, scale: Float) {
-        if (floatingTexts.size > 18) floatingTexts.removeAt(0)
+        if (floatingTexts.size > 22) floatingTexts.removeAt(0)
         floatingTexts.add(
-            FloatingText(
-                x = x.coerceIn(110f, GameConstants.WORLD_W - 110f),
-                y = y,
-                vy = -120f,
-                text = text,
-                colorArgb = color,
-                life = 0.85f,
-                maxLife = 0.85f,
-                scale = scale
-            )
+            FloatingText(x.coerceIn(115f, GameConstants.WORLD_W - 115f), y, -125f, text, color, 0.85f, 0.85f, scale)
         )
     }
 
-    private fun populateStars() {
+    // --- Atmosphere ---
+
+    private fun populateAtmosphere() {
         stars.clear()
-        val palette = longArrayOf(0xFFFFFFFFL, 0xFF00F0FFL, 0xFFA855F7L, 0xFFFF2E93L)
-        repeat(72) { idx ->
+        val palette = longArrayOf(0xFFFFFFFFL, 0xFF00F0FFL, 0xFFA855F7L, 0xFFFF2E93L, 0xFFFACC15L)
+        repeat(82) { idx ->
             val layer = idx % 3
             val speed = when (layer) {
                 0 -> 65f + random.nextFloat() * 55f
-                1 -> 160f + random.nextFloat() * 90f
-                else -> 320f + random.nextFloat() * 140f
+                1 -> 165f + random.nextFloat() * 90f
+                else -> 340f + random.nextFloat() * 140f
             }
             val size = when (layer) {
                 0 -> 1.8f + random.nextFloat() * 1.4f
                 1 -> 2.8f + random.nextFloat() * 1.6f
-                else -> 3.6f + random.nextFloat() * 1.8f
+                else -> 3.8f + random.nextFloat() * 1.8f
             }
             val alpha = when (layer) {
                 0 -> 0.28f + random.nextFloat() * 0.22f
                 1 -> 0.50f + random.nextFloat() * 0.22f
                 else -> 0.72f + random.nextFloat() * 0.25f
             }
-            val color = if (random.nextFloat() < 0.72f) palette[0] else palette[1 + random.nextInt(3)]
-            stars.add(
-                Star(
+            val color = if (random.nextFloat() < 0.68f) palette[0] else palette[1 + random.nextInt(4)]
+            stars.add(Star(random.nextFloat() * GameConstants.WORLD_W, random.nextFloat() * worldH, speed, size, alpha, color))
+        }
+
+        nebulas.clear()
+        repeat(6) { idx ->
+            nebulas.add(
+                NebulaCloud(
                     x = random.nextFloat() * GameConstants.WORLD_W,
                     y = random.nextFloat() * worldH,
-                    speed = speed,
-                    size = size,
-                    alpha = alpha,
-                    colorArgb = color
+                    radius = 240f + random.nextFloat() * 240f,
+                    speed = 32f + random.nextFloat() * 34f,
+                    isPrimary = idx % 2 == 0,
+                    alpha = 0.28f + random.nextFloat() * 0.20f
+                )
+            )
+        }
+
+        speedLines.clear()
+        repeat(18) {
+            speedLines.add(
+                SpeedLine(
+                    x = random.nextFloat() * GameConstants.WORLD_W,
+                    y = random.nextFloat() * worldH,
+                    length = 90f + random.nextFloat() * 140f,
+                    speed = 950f + random.nextFloat() * 650f,
+                    alpha = 0.14f + random.nextFloat() * 0.22f
                 )
             )
         }
     }
 
-    private fun updateStars(dt: Float, multiplier: Float) {
+    private fun updateAtmosphere(dt: Float, multiplier: Float, overdrive: Boolean) {
         for (s in stars) {
             s.y += s.speed * multiplier * dt
-            if (s.y > worldH + 20f) {
-                s.y = -20f
-                s.x = random.nextFloat() * GameConstants.WORLD_W
+            if (s.y > worldH + 20f) { s.y = -20f; s.x = random.nextFloat() * GameConstants.WORLD_W }
+        }
+        for (n in nebulas) {
+            n.y += n.speed * multiplier * dt
+            if (n.y > worldH + n.radius) { n.y = -n.radius; n.x = random.nextFloat() * GameConstants.WORLD_W }
+        }
+        val lineMult = if (overdrive) 1.85f else multiplier
+        for (sl in speedLines) {
+            sl.y += sl.speed * lineMult * dt
+            if (sl.y > worldH + sl.length) {
+                sl.y = -sl.length
+                sl.x = random.nextFloat() * GameConstants.WORLD_W
             }
         }
     }
@@ -1112,11 +1697,11 @@ class GameEngine(
 
     private fun resetPlayerPosition() {
         player.x = GameConstants.WORLD_W / 2f
-        player.y = worldH * 0.80f
+        player.y = worldH * 0.78f
         player.targetX = player.x
         player.targetY = player.y
     }
 
-    private fun minPlayerY(): Float = worldH * 0.22f
-    private fun maxPlayerY(): Float = worldH - 120f
+    private fun minPlayerY(): Float = worldH * 0.20f
+    private fun maxPlayerY(): Float = worldH - 135f
 }

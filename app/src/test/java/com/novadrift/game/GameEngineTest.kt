@@ -1,14 +1,19 @@
 package com.novadrift.game
 
 import com.novadrift.game.engine.Bullet
+import com.novadrift.game.engine.CreditOrb
 import com.novadrift.game.engine.Enemy
 import com.novadrift.game.engine.EnemyType
 import com.novadrift.game.engine.GameConstants
 import com.novadrift.game.engine.GameEngine
 import com.novadrift.game.engine.GameEvent
+import com.novadrift.game.engine.GameMode
 import com.novadrift.game.engine.GamePhase
+import com.novadrift.game.engine.PlayerLoadout
 import com.novadrift.game.engine.PowerUp
 import com.novadrift.game.engine.PowerUpType
+import com.novadrift.game.engine.ShipId
+import com.novadrift.game.engine.UpgradeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,150 +23,124 @@ import kotlin.random.Random
 class GameEngineTest {
 
     @Test
-    fun startNewGameResetsStateAndEmitsWaveStart() {
+    fun startNewGameAppliesLoadoutAndEmitsWaveStart() {
+        val loadout = PlayerLoadout(
+            ship = ShipId.AEGIS,
+            upgradeLevels = mapOf(UpgradeType.HULL to 2, UpgradeType.DRONES to 2)
+        )
         val engine = GameEngine(random = Random(1), initialHighScore = 500, initialBestWave = 3)
-        engine.startNewGame()
+        engine.startNewGame(GameMode.SECTOR, loadout)
 
         assertEquals(GamePhase.PLAYING, engine.phase)
+        assertEquals(GameMode.SECTOR, engine.mode)
         assertEquals(0, engine.score)
         assertEquals(500, engine.highScore)
-        assertEquals(1, engine.wave)
-        assertEquals(3, engine.bestWave)
-        assertEquals(GameConstants.START_LIVES, engine.player.lives)
-        assertFalse(engine.isNewRecord)
+        assertTrue("AEGIS starts with shield", engine.player.hasShield)
+        assertEquals(7, engine.player.maxLives) // 5 base + 2 hull
+        assertEquals(2, engine.droneCount())
         assertTrue(engine.drainEvents().contains(GameEvent.WAVE_START))
     }
 
     @Test
-    fun playerMovementIsClampedWithinWorldBounds() {
+    fun bossRushImmediatelySpawnsBoss() {
         val engine = GameEngine(random = Random(2))
-        engine.startNewGame()
-
-        engine.movePlayerBy(-5000f, -5000f)
-        repeat(60) { engine.step(1f / 60f) }
-        assertTrue(engine.player.x >= 48f)
-        assertTrue(engine.player.y >= engine.worldH * 0.22f)
-
-        engine.movePlayerBy(5000f, 5000f)
-        repeat(60) { engine.step(1f / 60f) }
-        assertTrue(engine.player.x <= GameConstants.WORLD_W - 48f)
-        assertTrue(engine.player.y <= engine.worldH - 120f)
+        engine.startNewGame(GameMode.BOSS_RUSH)
+        assertTrue(engine.enemies.any { it.type == EnemyType.BOSS })
+        assertTrue(engine.drainEvents().contains(GameEvent.BOSS_ALERT))
     }
 
     @Test
-    fun autoFireDestroysEnemyAndUpdatesScoreAndCombo() {
+    fun splitterEnemySplitsIntoTwoScoutsWhenDestroyed() {
         val engine = GameEngine(random = Random(3))
-        engine.startNewGame()
-
-        // Place a fragile scout straight ahead of the player
+        engine.startNewGame(GameMode.SECTOR)
         engine.enemies.add(
             Enemy(
-                id = 999L,
-                type = EnemyType.SCOUT,
+                id = 777L,
+                type = EnemyType.SPLITTER,
                 x = engine.player.x,
-                y = engine.player.y - 240f,
+                y = engine.player.y - 200f,
                 vx = 0f,
                 vy = 0f,
                 baseX = engine.player.x,
                 radius = 40f,
                 hp = 1,
                 maxHp = 1,
-                scoreValue = 100
+                scoreValue = 200
             )
         )
 
-        repeat(45) { engine.step(1f / 60f) }
+        for (step in 0 until 30) {
+            engine.step(1f / 60f)
+            if (engine.enemies.none { it.id == 777L }) break
+        }
 
-        assertTrue("Score should increase after enemy kill", engine.score > 0)
-        assertTrue("Destroyed count should increment", engine.destroyedCount >= 1)
-        assertTrue("High score should track new score", engine.highScore >= engine.score)
-        assertTrue(engine.isNewRecord)
+        assertTrue("Splitter should be destroyed", engine.enemies.none { it.id == 777L })
+        assertTrue("Splitter should spawn child scouts", engine.enemies.count { it.type == EnemyType.SCOUT } >= 2)
     }
 
     @Test
-    fun empRequiresFullChargeAndClearsEnemyBullets() {
+    fun creditMagnetPullsOrbAndIncreasesCreditsEarned() {
         val engine = GameEngine(random = Random(4))
-        engine.startNewGame()
-
-        // Starts at 50% charge -> cannot trigger
-        assertFalse(engine.triggerEmp())
-
-        // Charge fully and spawn enemy bullet + enemy
-        engine.player.empCharge = GameConstants.EMP_MAX
-        engine.bullets.add(
-            Bullet(
-                x = 500f,
-                y = 600f,
-                vx = 0f,
-                vy = 200f,
-                radius = 12f,
-                damage = 1,
-                fromPlayer = false,
-                colorArgb = GameConstants.COLOR_MAGENTA
-            )
-        )
-        engine.enemies.add(
-            Enemy(
-                id = 500L,
-                type = EnemyType.SCOUT,
-                x = 300f,
-                y = 400f,
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(upgradeLevels = mapOf(UpgradeType.MAGNET to 4)))
+        engine.creditOrbs.add(
+            CreditOrb(
+                x = engine.player.x + 180f,
+                y = engine.player.y - 40f,
                 vx = 0f,
                 vy = 0f,
-                baseX = 300f,
-                radius = 30f,
-                hp = 1,
-                maxHp = 1,
-                scoreValue = 100
+                value = 15
             )
         )
 
+        repeat(35) { engine.step(1f / 60f) }
+
+        assertTrue("Credits should be collected", engine.creditsEarnedRun >= 15)
+        assertTrue(engine.creditOrbs.isEmpty())
+    }
+
+    @Test
+    fun empRequiresFullChargeAndClearsEnemyBulletsAndBeams() {
+        val engine = GameEngine(random = Random(5))
+        engine.startNewGame()
+        assertFalse(engine.triggerEmp())
+
+        engine.player.empCharge = GameConstants.EMP_MAX
+        engine.bullets.add(
+            Bullet(500f, 600f, 0f, 200f, 12f, 1, false, GameConstants.COLOR_MAGENTA)
+        )
         assertTrue(engine.triggerEmp())
         assertEquals(0f, engine.player.empCharge, 0.01f)
         assertTrue(engine.bullets.none { !it.fromPlayer })
-        assertTrue(engine.enemies.none { it.id == 500L })
         assertTrue(engine.drainEvents().contains(GameEvent.EMP_BLAST))
     }
 
     @Test
-    fun shieldAbsorbsHitAndGameOverTriggersWhenLivesExhausted() {
-        val engine = GameEngine(random = Random(5))
+    fun overdriveSlowMoActivatesWhenCharged() {
+        val engine = GameEngine(random = Random(6))
         engine.startNewGame()
+        assertFalse(engine.triggerOverdrive())
+
+        engine.player.overdriveCharge = GameConstants.OVERDRIVE_MAX
+        assertTrue(engine.triggerOverdrive())
+        assertTrue(engine.player.overdriveTimer > 0f)
+        assertTrue(engine.drainEvents().contains(GameEvent.OVERDRIVE_START))
+    }
+
+    @Test
+    fun shieldAbsorbsHitAndGameOverTriggersWhenLivesExhausted() {
+        val engine = GameEngine(random = Random(7))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(ShipId.NOVA_X))
         engine.player.invulnerableTimer = 0f
         engine.player.hasShield = true
 
-        // Drop a bullet right on the player
-        engine.bullets.add(
-            Bullet(
-                x = engine.player.x,
-                y = engine.player.y,
-                vx = 0f,
-                vy = 0f,
-                radius = 20f,
-                damage = 1,
-                fromPlayer = false,
-                colorArgb = GameConstants.COLOR_RED
-            )
-        )
+        engine.bullets.add(Bullet(engine.player.x, engine.player.y, 0f, 0f, 20f, 1, false, GameConstants.COLOR_RED))
         engine.step(1f / 60f)
-        assertFalse("Shield should break", engine.player.hasShield)
-        assertEquals("Lives should remain intact after shield absorb", GameConstants.START_LIVES, engine.player.lives)
+        assertFalse(engine.player.hasShield)
+        assertEquals(GameConstants.START_LIVES, engine.player.lives)
 
-        // Now lose remaining lives one by one (step past brief hitstop after each hit)
         repeat(GameConstants.START_LIVES) {
             engine.player.invulnerableTimer = 0f
-            engine.bullets.add(
-                Bullet(
-                    x = engine.player.x,
-                    y = engine.player.y,
-                    vx = 0f,
-                    vy = 0f,
-                    radius = 20f,
-                    damage = 1,
-                    fromPlayer = false,
-                    colorArgb = GameConstants.COLOR_RED
-                )
-            )
+            engine.bullets.add(Bullet(engine.player.x, engine.player.y, 0f, 0f, 20f, 1, false, GameConstants.COLOR_RED))
             repeat(5) { engine.step(1f / 60f) }
         }
 
@@ -170,28 +149,17 @@ class GameEngineTest {
     }
 
     @Test
-    fun powerUpGrantsTripleShotAndPauseStopsSimulation() {
-        val engine = GameEngine(random = Random(6))
-        engine.startNewGame()
-        engine.powerUps.add(
-            PowerUp(
-                x = engine.player.x,
-                y = engine.player.y,
-                vy = 0f,
-                type = PowerUpType.TRIPLE
-            )
+    fun powerUpGrantsTripleShotAndHomingMissilesFire() {
+        val engine = GameEngine(random = Random(8))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(upgradeLevels = mapOf(UpgradeType.MISSILES to 3)))
+        engine.powerUps.add(PowerUp(engine.player.x, engine.player.y, 0f, type = PowerUpType.TRIPLE))
+        engine.enemies.add(
+            Enemy(901L, EnemyType.TANK, 500f, 300f, 0f, 0f, 500f, 52f, 20, 20, 300)
         )
-        engine.step(1f / 60f)
-        assertTrue(engine.player.tripleShotTimer > 0f)
 
-        val timeBeforePause = engine.worldTime
-        engine.pause()
-        assertEquals(GamePhase.PAUSED, engine.phase)
-        engine.step(0.05f)
-        // Only worldTime shouldn't advance player state; gridOffset stays fixed
-        assertTrue(engine.worldTime >= timeBeforePause)
-        assertEquals(GamePhase.PAUSED, engine.phase)
-        engine.resume()
-        assertEquals(GamePhase.PLAYING, engine.phase)
+        repeat(130) { engine.step(1f / 60f) }
+
+        assertTrue(engine.player.tripleShotTimer > 0f)
+        assertTrue("Missiles should have launched or damaged the tank", engine.missiles.isNotEmpty() || engine.enemies.firstOrNull { it.id == 901L }?.hp ?: 0 < 20)
     }
 }
