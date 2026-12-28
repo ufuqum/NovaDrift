@@ -1,27 +1,30 @@
-# Nova Drift v2.0
+# Nova Drift v3.1
 
 Modern, karanlık neon temalı, dikey (portrait) modda tek elle oynanabilen derin bir Android uzay aksiyon / refleks arcade oyunu. **Kotlin**, **Jetpack Compose Canvas** ve **gerçek zamanlı prosedürel ses/müzik motoru** ile geliştirilmiştir.
 
-## v2.0 Yenilikler
+## v3.1 Yenilikler — "GÜNLÜK PROTOKOL"
 
-- **Hangar & Kalıcı Yükseltmeler:** Her oyunda düşmanlardan düşen **Nova Kredilerini (◆)** topla (mıknatıs etkisiyle gemine çekilir) ve Hangar'da 6 kalıcı yükseltmeye harca:
-  - **Plazma Gücü** (lazer hasarı ve kalınlığı)
-  - **Atış Hızı** (daha seri otomatik atış)
-  - **Gövde Zırhı** (başlangıç canı)
-  - **Güdümlü Füze** (hedef takip eden eğrisel roketler)
-  - **Orbital Drone** (yanda uçan ve ateş eden 1–2 destek drone)
-  - **Kredi Mıknatısı** (kredileri çok daha uzaktan toplar)
-- **3 Oynanabilir Gemi:** `NOVA-X` (dengeli avcı), `VALKYRIE` (hızlı çift plazma), `AEGIS` (kalkanlı ağır zırhlı kruvazör) — her biri kendine özgü neon siluete sahip.
-- **3 Oyun Modu:**
-  - **SEKTÖR:** 4 farklı görsel temalı sektör (*Neon Kuşağı*, *Plazma Fırtınası*, *Zümrüt Vakum*, *Olay Ufku*), Mini-Boss (3. dalga) ve çok fazlı Ana Boss (5. dalga).
-  - **SONSUZ:** Sınırsız yükselen dalgalarla rekor avı.
-  - **BOSS HÜCUMU:** Doğrudan dev boss savaşları ve yüksek kredi ödülü.
-- **Yeni Düşmanlar & Tehlikeler:** `Chaser` (üzerine yönelen avcı), `Sniper` (uyarı çizgili lazer ışını!), `Splitter` (patlayınca 2 küçük düşmana bölünür), `Mini-Boss`, ve **Faz 2 Öfke** modlu çok fazlı `Boss`.
-- **Slow-Mo Overdrive & EMP:** Sağ alttaki **EMP** düğmesi (veya çift dokunuş) tüm düşman mermilerini ve lazerleri siler; sol alttaki **SLOW (Overdrive)** düşman zamanını yavaşlatıp ateş hızını artırır.
-- **Dinamik Synthwave Müzik & Güçlendirilmiş SFX:** `AudioTrack` ile gerçek zamanlı üretilen 124 BPM synthwave beat + arpej müziği (Boss ve Overdrive'da dinamik değişir). Menüden `MÜZİK`, `SFX` ve `TİTR` ayrı ayrı kapatılabilir.
+- **GÜNLÜK GÖREV modu:** Her takvim günü için **tarihe göre kilitlenen tohum (seed)** ile üretilen, herkes için aynı olan 3 modifiyeörlü koşu (ör. *Hızlı Düşmanlar • Çift Kredi • Dar Kombo Penceresi*). Günlüğe özel rekor takibi. Oynanış ve görsel RNG akışları ayrıdır; tohum her cihazda aynı düşman dizisini üretir.
+- **4. Gemi SERAPH:** "Yıkım Meleği" — kanatlı, altın gövdeli cam topu (2 can, +%60 hasar, +%30 atış hızı, +%22 hız). Kilidi ◆ 1.000.
+- **Yeni Düşmanlar:**
+  - **WEAVER (Dokumacı):** Geniş sinüs dalgalı hızlı dart; hedefe 3'lü yelpaze ateş açar (dalga 4+).
+  - **MINELAYER (Mayıncı):** Yavaş taşıyıcı gemi, şeride yakınlık tetiklemeli **MAYIN** döker (dalga 5+). Mayınlar 0.9 sn sonra silahlanır, yaklaşınca 8 yönlü mermi saçar.
+- **Yeni Güçlendirmeler:** **ÇİFT PUAN x2** (10 sn boyunca tüm puanlar iki katı) ve **MIKNATIS DARBESİ** (ekrandaki tüm kredi orblarını anında çeker).
+- **Başarımlar (12):** İlk Kan'dan Nova Efsanesi'ne kadar kariyer boyunca açılan başarımlar; oyun içi bildirim + fanfar, KARİYER ekranında ilerleme.
+- **Kariyer İstatistikleri:** Toplam imha, boss imha, görev sayısı, uçuş süresi, en iyi kombo, kazanılan kredi.
+- **Dengeleme:** SONSUZ modu artık tamamen bossesiz saf dalga hayatta kalma; geç dalgalar için yumuşak düşman limiti; kombo kilometre taşı bildirimleri (x6/x9/x12); son canda kırmızı nabız vinyeti.
+- **CI/CD:** GitHub Actions ile her push'ta birim testleri; `v*` etiketi itildiğinde otomatik APK derlemesi + GitHub Release.
+
+## v2.0–v3.0
+
+- **Hangar & Kalıcı Yükseltmeler:** Düşmanlardan düşen **Nova Kredilerini (◆)** topla ve 6 kalıcı yükseltmeye harca; 3 oynanabilir gemi (NOVA-X, VALKYRIE, AEGIS); 3 oyun modu (SEKTÖR, SONSUZ, BOSS HÜCUMU); 4 görsel sektör, mini-boss ve çok fazlı Ana Boss; Sniper lazer ışınları, Splitter, Chaser; Slow-Mo Overdrive & EMP; gerçek zamanlı synthwave müzik + SFX.
 
 ## Derleme ve Test
+
 ```bash
 gradle testDebugUnitTest assembleRelease
 ```
-Küçültülmüş (R8) ve imzalı APK çıktısı: `releases/NovaDrift-v2.0.0.apk`
+
+CI'da etiket itildiğinde otomatik imzalı APK üretilir: `.github/workflows/release.yml`
+
+Küçültülmüş (R8) APK çıktısı: `app/build/outputs/apk/release/app-release.apk`
