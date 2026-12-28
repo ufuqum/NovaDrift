@@ -10,8 +10,9 @@ enum class GamePhase {
 
 enum class GameMode(val label: String, val desc: String) {
     SECTOR("SEKTÖR", "Aşamalı dalgalar, mini-boss & boss"),
-    ENDLESS("SONSUZ", "Sınırsız rekor avı"),
-    BOSS_RUSH("BOSS HÜCUMU", "Doğrudan dev boss savaşları")
+    ENDLESS("SONSUZ", "Sınırsız rekor avı • bossesuz"),
+    BOSS_RUSH("BOSS HÜCUMU", "Doğrudan dev boss savaşları"),
+    DAILY("GÜNLÜK", "Her gün yeni kilitli zorluk")
 }
 
 enum class ShipId(
@@ -57,6 +58,17 @@ enum class ShipId(
         baseFireRateMult = 0.95f,
         primaryColorArgb = 0xFF22C55EL,
         accentColorArgb = 0xFF00F0FFL
+    ),
+    SERAPH(
+        displayName = "SERAPH",
+        tag = "Yıkım Meleği • Cam Topu",
+        unlockCost = 1000,
+        baseLives = 2,
+        baseSpeedMult = 1.22f,
+        baseDamageMult = 1.6f,
+        baseFireRateMult = 1.3f,
+        primaryColorArgb = 0xFFFDE68AL,
+        accentColorArgb = 0xFFFF2E93L
     )
 }
 
@@ -156,6 +168,9 @@ enum class EnemyType {
     CHASER,
     SNIPER,
     SPLITTER,
+    WEAVER,
+    MINELAYER,
+    MINE,
     MINI_BOSS,
     BOSS
 }
@@ -166,7 +181,9 @@ enum class PowerUpType {
     SHIELD,
     REPAIR,
     EMP_BOOST,
-    OVERDRIVE
+    OVERDRIVE,
+    SCORE2X,
+    MAGNET_PULSE
 }
 
 enum class GameEvent {
@@ -185,7 +202,8 @@ enum class GameEvent {
     LASER_CHARGE,
     WAVE_START,
     BOSS_ALERT,
-    GAME_OVER
+    GAME_OVER,
+    ACHIEVEMENT_UNLOCKED
 }
 
 data class Star(
@@ -231,6 +249,7 @@ data class Player(
     var droneFireCooldown: Float = 0.5f,
     var tripleShotTimer: Float = 0f,
     var rapidFireTimer: Float = 0f,
+    var scoreBoostTimer: Float = 0f,
     var empCharge: Float = 50f,
     var overdriveCharge: Float = 35f,
     var overdriveTimer: Float = 0f,
@@ -374,6 +393,7 @@ data class HudSnapshot(
     val overdriveProgress: Float = 0f,
     val tripleShotProgress: Float = 0f,
     val rapidFireProgress: Float = 0f,
+    val scoreBoostProgress: Float = 0f,
     val destroyedCount: Int = 0,
     val bossName: String? = null,
     val bossPhase: Int = 1,
@@ -391,6 +411,7 @@ object GameConstants {
     const val MAX_LIVES = 7
     const val TRIPLE_DURATION = 9.0f
     const val RAPID_DURATION = 7.5f
+    const val SCORE_BOOST_DURATION = 10.0f
     const val OVERDRIVE_DURATION = 5.5f
     const val COMBO_WINDOW = 3.5f
     const val MAX_COMBO = 12
@@ -406,4 +427,5 @@ object GameConstants {
     const val COLOR_RED = 0xFFFF4D6DL
     const val COLOR_WHITE = 0xFFFFFFFFL
     const val COLOR_SLATE = 0xFF7DD3FCL
+    const val COLOR_ORANGE = 0xFFFF7A18L
 }
