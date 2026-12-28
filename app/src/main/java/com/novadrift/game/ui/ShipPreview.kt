@@ -203,6 +203,78 @@ fun DrawScope.drawShipModel(
             drawCircle(Color.White, 4.5f, Offset(0f, -40f))
             drawCanopy(0f, -8f, 12f, 16f, accent)
         }
+
+        ShipId.SERAPH -> {
+            // Triple plasma core exhaust
+            drawPlasmaThruster(-9f, 26f, 5.5f, flameLength * 1.05f, primary, accent)
+            drawPlasmaThruster(0f, 30f, 8f, flameLength * 1.4f, primary, accent)
+            drawPlasmaThruster(9f, 26f, 5.5f, flameLength * 1.05f, primary, accent)
+
+            // Feathered angel wings (3 layered plumes per side)
+            for (layer in 0 until 3) {
+                val spread = 26f + layer * 17f
+                val rise = -6f - layer * 15f
+                val fall = 20f + layer * 9f
+                val featherL = Path().apply {
+                    moveTo(4f, rise + 14f)
+                    quadraticBezierTo(-spread * 0.55f, rise + 2f, -spread, rise + fall)
+                    quadraticBezierTo(-spread * 0.42f, rise + fall + 14f, -4f, rise + 22f)
+                    close()
+                }
+                val featherR = Path().apply {
+                    moveTo(-4f, rise + 14f)
+                    quadraticBezierTo(spread * 0.55f, rise + 2f, spread, rise + fall)
+                    quadraticBezierTo(spread * 0.42f, rise + fall + 14f, 4f, rise + 22f)
+                    close()
+                }
+                val glowAlpha = 0.85f - layer * 0.22f
+                drawPath(featherL, primary.copy(alpha = glowAlpha * 0.30f), style = Stroke(10f))
+                drawPath(featherR, primary.copy(alpha = glowAlpha * 0.30f), style = Stroke(10f))
+                drawPath(
+                    featherL,
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF5C4A15), Color(0xFF241A06)),
+                        startY = rise, endY = rise + fall + 14f
+                    )
+                )
+                drawPath(
+                    featherR,
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF5C4A15), Color(0xFF241A06)),
+                        startY = rise, endY = rise + fall + 14f
+                    )
+                )
+                drawPath(featherL, primary.copy(alpha = glowAlpha), style = Stroke(2.6f))
+                drawPath(featherR, primary.copy(alpha = glowAlpha), style = Stroke(2.6f))
+            }
+
+            // Slender radiant spire fuselage
+            val spire = Path().apply {
+                moveTo(0f, -56f)
+                lineTo(9f, -14f)
+                lineTo(11f, 24f)
+                lineTo(0f, 32f)
+                lineTo(-11f, 24f)
+                lineTo(-9f, -14f)
+                close()
+            }
+            drawPath(spire, primary.copy(alpha = 0.34f), style = Stroke(12f))
+            drawPath(
+                spire,
+                Brush.verticalGradient(listOf(Color(0xFF6B5518), Color(0xFF241B07), Color(0xFF40300C)))
+            )
+            drawPath(spire, primary, style = Stroke(3.4f))
+            // Energy seams down the hull
+            drawLine(accent.copy(alpha = 0.9f), Offset(-6f, -4f), Offset(-8f, 22f), 2.4f, StrokeCap.Round)
+            drawLine(accent.copy(alpha = 0.9f), Offset(6f, -4f), Offset(8f, 22f), 2.4f, StrokeCap.Round)
+
+            // Seraph halo above the nose
+            drawCircle(primary.copy(alpha = 0.65f), 13f, Offset(0f, -60f), style = Stroke(3.2f))
+            drawCircle(Color.White.copy(alpha = 0.95f), 5f, Offset(0f, -60f))
+            // Nose spark
+            drawCircle(Color.White, 4.5f, Offset(0f, -54f))
+            drawCanopy(0f, -12f, 7.5f, 17f, primary)
+        }
     }
 }
 
