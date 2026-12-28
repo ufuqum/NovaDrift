@@ -1,7 +1,12 @@
 package com.novadrift.game
 
+import com.novadrift.game.engine.AchievementContext
+import com.novadrift.game.engine.AchievementId
+import com.novadrift.game.engine.Achievements
 import com.novadrift.game.engine.Bullet
 import com.novadrift.game.engine.CreditOrb
+import com.novadrift.game.engine.DailyChallenge
+import com.novadrift.game.engine.DailyModifiers
 import com.novadrift.game.engine.Enemy
 import com.novadrift.game.engine.EnemyType
 import com.novadrift.game.engine.GameConstants
@@ -161,5 +166,187 @@ class GameEngineTest {
 
         assertTrue(engine.player.tripleShotTimer > 0f)
         assertTrue("Missiles should have launched or damaged the tank", engine.missiles.isNotEmpty() || engine.enemies.firstOrNull { it.id == 901L }?.hp ?: 0 < 20)
+    }
+
+    // --- v3.1 features ---
+
+    @Test
+    fun seraphGlassCannonLoadoutAppliesStats() {
+        val engine = GameEngine(random = Random(9))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(ship = ShipId.SERAPH))
+        assertEquals(2, engine.player.maxLives)
+        assertEquals(2, engine.player.lives)
+        assertTrue("SERAPH has no starting shield", !engine.player.hasShield)
+    }
+
+    @Test
+    fun dailySeedProducesIdenticalRuns() {
+        val loadout = PlayerLoadout(ship = ShipId.NOVA_X)
+        val a = GameEngine(random = Random(1))
+        val b = GameEngine(random = Random(2))
+        a.startNewGame(GameMode.DAILY, loadout, seed = 77L, dailyModifiers = DailyChallenge.forEpochDay(77L))
+        b.startNewGame(GameMode.DAILY, loadout, seed = 77L, dailyModifiers = DailyChallenge.forEpochDay(77L))
+
+        repeat(400) { i ->
+            a.step(1f / 60f)
+            b.step(1f / 60f)
+            if (i % 100 == 0) {
+                assertEquals("scores diverged at frame $i", a.score, b.score)
+                assertEquals("enemy counts diverged at frame $i", a.enemies.size, b.enemies.size)
+            }
+        }
+        assertEquals(a.score, b.score)
+        assertEquals(a.enemies.size, b.enemies.size)
+    }
+
+    @Test
+    fun dailyModifiersAreDeterministicAndHaveThreeLabels() {
+        val m1 = DailyChallenge.forEpochDay(20_000L)
+        val m2 = DailyChallenge.forEpochDay(20_000L)
+        assertEquals(m1, m2)
+        assertEquals(3, m1.labels.size)
+        assertEquals(3, m1.labels.toSet().size)
+        // A different day picks a different set (labels from the same pool of 6)
+        assertTrue(DailyChallenge.forEpochDay(19_999L).labels.size == 3)
+    }
+
+    @Test
+    fun armedMineDetonatesNearPlayerIntoRadialBullets() {
+        val engine = GameEngine(random = Random(10))
+        engine.startNewGame(GameMode.SECTOR)
+        val mine = Enemy(
+            id = 555L,
+            type = EnemyType.MINE,
+            x = engine.player.x,
+            y = engine.player.y - 120f,
+            vx = 0f,
+            vy = 0f,
+            baseX = engine.player.x,
+            radius = 26f,
+            hp = 1,
+            maxHp = 1,
+            scoreValue = 90
+        )
+        mine.age = 1.5f // armed
+        engine.enemies.add(mine)
+
+        val enemyBulletsBefore = engine.bullets.count { !it.fromPlayer }
+        engine.step(1f / 60f)
+
+        assertTrue("Mine should detonate", engine.enemies.none { it.id == 555L })
+        assertTrue(
+            "Detonation should spray bullets",
+            engine.bullets.count { !it.fromPlayer } >= enemyBulletsBefore + 6
+        )
+    }
+
+    @Test
+    fun weaverFiresAimedSpread() {
+        val engine = GameEngine(random = Random(11))
+        engine.startNewGame(GameMode.SECTOR)
+        val weaver = Enemy(
+            id = 556L,
+            type = EnemyType.WEAVER,
+            x = engine.player.x,
+            y = engine.player.y - 300f,
+            vx = 0f,
+            vy = 0f,
+            baseX = engine.player.x,
+            radius = 32f,
+            hp = 3,
+            maxHp = 3,
+            scoreValue = 250,
+            fireTimer = 0.1f
+        )
+        engine.enemies.add(weaver)
+
+        repeat(30) { engine.step(1f / 60f) }
+
+        assertTrue(
+            "Weaver should fire orange spread bullets",
+            engine.bullets.any { !it.fromPlayer && it.colorArgb == GameConstants.COLOR_ORANGE }
+        )
+    }
+
+    @Test
+    fun scoreDoublerPowerUpDoublesScoreGain() {
+        val engine = GameEngine(random = Random(12))
+        engine.startNewGame(GameMode.SECTOR)
+        engine.enemies.clear() // keep the run quiet for a clean score check
+        engine.powerUps.add(PowerUp(engine.player.x, engine.player.y, 0f, type = PowerUpType.SCORE2X))
+
+        engine.step(1f / 60f)
+
+        assertTrue("Boost timer should be active", engine.player.scoreBoostTimer > 0f)
+        assertEquals("Pickup bonus should be doubled to 240", 240, engine.score)
+    }
+
+    @Test
+    fun magnetPulseCollectsDistantOrbs() {
+        val engine = GameEngine(random = Random(13))
+        engine.startNewGame(GameMode.SECTOR)
+        engine.enemies.clear()
+        // Orb far beyond default magnet radius (155f), value 30
+        engine.creditOrbs.add(
+            CreditOrb(x = engine.player.x + 420f, y = engine.player.y, vx = 0f, vy = 0f, value = 30)
+        )
+        engine.powerUps.add(PowerUp(engine.player.x, engine.player.y, 0f, type = PowerUpType.MAGNET_PULSE))
+
+        repeat(45) { engine.step(1f / 60f) }
+
+        assertTrue("Distant orb should be magnetized & collected", engine.creditOrbs.isEmpty())
+        assertTrue(engine.creditsEarnedRun >= 30)
+    }
+
+    @Test
+    fun endlessModeSpawnsNoBosses() {
+        val engine = GameEngine(random = Random(14))
+        engine.startNewGame(GameMode.ENDLESS)
+        repeat(4) { engine.advanceWave() } // wave 5
+        assertEquals(5, engine.wave)
+
+        repeat(420) { engine.step(1f / 60f) }
+
+        assertTrue(
+            "ENDLESS should stay boss-free",
+            engine.enemies.none { it.type == EnemyType.BOSS || it.type == EnemyType.MINI_BOSS }
+        )
+    }
+
+    @Test
+    fun bossKillsAreCountedThisRun() {
+        val engine = GameEngine(random = Random(15))
+        engine.startNewGame(GameMode.BOSS_RUSH)
+        assertTrue(engine.enemies.any { it.type == EnemyType.BOSS })
+
+        // Hammer the boss with repeated fully-charged EMP blasts until it dies.
+        repeat(8) {
+            engine.player.empCharge = GameConstants.EMP_MAX
+            engine.triggerEmp()
+        }
+
+        assertEquals(1, engine.bossKillsThisRun)
+    }
+
+    @Test
+    fun achievementEvaluatorUnlocksExpectedSetAndFiltersExisting() {
+        val ctx = AchievementContext(
+            runActive = true,
+            wave = 10,
+            score = 60_000,
+            maxCombo = 12,
+            runSeconds = 400f,
+            destroyedCount = 5,
+            bossKillsThisRun = 0,
+            careerBossKills = 10,
+            careerCreditsEarned = 20_000,
+            unlockedShips = 4,
+            totalShips = 4
+        )
+        val newly = Achievements.evaluate(ctx, emptySet())
+        assertEquals(AchievementId.entries.size, newly.size)
+
+        val stillLocked = Achievements.evaluate(ctx, newly.toSet())
+        assertTrue(stillLocked.isEmpty())
     }
 }
