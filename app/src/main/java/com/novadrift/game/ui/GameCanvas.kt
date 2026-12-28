@@ -127,6 +127,21 @@ fun GameCanvas(
             )
         }
 
+        // Critical lives warning: pulsing red rim when on the last life
+        if (engine.phase == GamePhase.PLAYING && engine.player.lives == 1 && !engine.player.hasShield) {
+            val pulse = 0.5f + 0.5f * sin(engine.worldTime * 3.2f)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFF204E).copy(alpha = 0.10f + 0.13f * pulse)
+                    ),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.height * 0.62f
+                )
+            )
+        }
+
         // Crisp subtle edge vignette for depth
         drawRect(
             brush = Brush.radialGradient(
@@ -482,6 +497,9 @@ private fun DrawScope.drawEnemies(engine: GameEngine) {
             EnemyType.INTERCEPTOR -> drawInterceptor(e)
             EnemyType.TANK -> drawTank(e)
             EnemyType.ASTEROID -> drawAsteroid(e)
+            EnemyType.WEAVER -> drawWeaver(e)
+            EnemyType.MINELAYER -> drawMinelayer(e, engine.worldTime)
+            EnemyType.MINE -> drawMine(e, engine.worldTime)
             EnemyType.MINI_BOSS -> drawMiniBoss(e, engine.worldTime)
             EnemyType.BOSS -> drawBoss(e, engine.worldTime)
         }
@@ -622,6 +640,114 @@ private fun DrawScope.drawTank(e: Enemy) {
     }
 }
 
+private fun DrawScope.drawWeaver(e: Enemy) {
+    val c = if (e.hitFlashTimer > 0f) Color.White else NeonColors.Orange
+    withTransform({
+        translate(e.x, e.y)
+        rotate(e.rotation, Offset.Zero)
+    }) {
+        // Tri-blade weaving dart
+        val dart = Path().apply {
+            moveTo(0f, e.radius + 12f)
+            quadraticBezierTo(e.radius * 0.9f, e.radius * 0.2f, e.radius * 1.25f, -e.radius * 0.72f)
+            lineTo(e.radius * 0.28f, -e.radius * 0.30f)
+            lineTo(0f, -e.radius * 0.85f)
+            lineTo(-e.radius * 0.28f, -e.radius * 0.30f)
+            lineTo(-e.radius * 1.25f, -e.radius * 0.72f)
+            quadraticBezierTo(-e.radius * 0.9f, e.radius * 0.2f, 0f, e.radius + 12f)
+            close()
+        }
+        drawPath(dart, c.copy(alpha = 0.32f), style = Stroke(11f))
+        drawPath(dart, Brush.verticalGradient(listOf(Color(0xFF5A2E0B), Color(0xFF1F0F04))))
+        drawPath(dart, c, style = Stroke(3.8f))
+        // Central eye tracks rotation
+        drawCircle(NeonColors.Red.copy(alpha = 0.75f), 8.5f, Offset.Zero)
+        drawCircle(Color.White, 4f, Offset.Zero)
+    }
+}
+
+private fun DrawScope.drawMinelayer(e: Enemy, worldTime: Float) {
+    val c = if (e.hitFlashTimer > 0f) Color.White else NeonColors.Amber
+    withTransform({ translate(e.x, e.y) }) {
+        // Wide hexagonal carrier hull
+        val hull = Path().apply {
+            for (i in 0 until 6) {
+                val a = (i * 60.0 + 30.0) * PI / 180.0
+                val px = (cos(a) * e.radius).toFloat()
+                val py = (sin(a) * e.radius * 0.82f).toFloat()
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        drawPath(hull, c.copy(alpha = 0.30f), style = Stroke(14f))
+        drawPath(hull, Brush.radialGradient(listOf(Color(0xFF4F3409), Color(0xFF1A1203))))
+        drawPath(hull, c, style = Stroke(4.6f))
+
+        // Hazard chevrons on the back
+        withTransform({ rotate(0f, Offset.Zero) }) {
+            for (i in -1..1) {
+                drawLine(
+                    color = NeonColors.Orange.copy(alpha = 0.8f),
+                    start = Offset(i * 16f - 8f, -e.radius * 0.34f),
+                    end = Offset(i * 16f, e.radius * 0.30f),
+                    strokeWidth = 4f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        // Mine bay: pulsing release hatch under the hull
+        val bayPulse = 0.6f + 0.4f * abs(sin(worldTime * 5f))
+        drawCircle(Color(0xFF10131F), e.radius * 0.42f, Offset(0f, e.radius * 0.42f))
+        drawCircle(NeonColors.Red.copy(alpha = bayPulse), 9f, Offset(0f, e.radius * 0.42f))
+        drawCircle(Color.White, 4f, Offset(0f, e.radius * 0.42f))
+
+        if (e.hp < e.maxHp) {
+            val barW = e.radius * 1.7f
+            val pct = (e.hp.toFloat() / e.maxHp.toFloat()).coerceIn(0f, 1f)
+            drawRect(Color(0x99000000), Offset(-barW / 2f, -e.radius - 20f), Size(barW, 8f))
+            drawRect(Brush.horizontalGradient(listOf(NeonColors.Orange, c)), Offset(-barW / 2f, -e.radius - 20f), Size(barW * pct, 8f))
+        }
+    }
+}
+
+private fun DrawScope.drawMine(e: Enemy, worldTime: Float) {
+    val armed = e.age > 0.9f
+    val c = if (e.hitFlashTimer > 0f) Color.White else NeonColors.Red
+    val blinkPeriod = if (armed) 4.5f else 2.2f
+    val blink = abs(sin(worldTime * blinkPeriod)).coerceIn(0f, 1f)
+
+    withTransform({
+        translate(e.x, e.y)
+        rotate(e.rotation, Offset.Zero)
+    }) {
+        // Spiked sphere
+        val spikes = 8
+        val spike = Path().apply {
+            for (i in 0 until spikes) {
+                val a = i * (2.0 * PI / spikes)
+                val px = (cos(a) * e.radius).toFloat()
+                val py = (sin(a) * e.radius).toFloat()
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        drawCircle(Color(0xFF14161F).copy(alpha = 0.9f), e.radius * 0.92f, Offset.Zero)
+        drawPath(spike, Color(0xFF2A2E3C), style = Stroke(3.4f))
+        drawPath(spike, Color(0xFF3C4254), style = Stroke(1.6f))
+        // Blinking proximity core
+        drawCircle(c.copy(alpha = 0.35f * blink), e.radius * 1.35f, Offset.Zero)
+        drawCircle(c.copy(alpha = 0.55f + 0.45f * blink), e.radius * 0.42f, Offset.Zero)
+        drawCircle(Color.White, e.radius * 0.18f, Offset.Zero)
+    }
+
+    // Arming warning ring
+    if (armed) {
+        val warnAlpha = 0.22f + 0.22f * abs(sin(worldTime * 6f))
+        drawCircle(c.copy(alpha = warnAlpha), 150f, Offset(e.x, e.y), style = Stroke(2.2f))
+    }
+}
+
 private fun DrawScope.drawAsteroid(e: Enemy) {
     val c = if (e.hitFlashTimer > 0f) Color.White else Color(0xFF7DD3FC)
     withTransform({
@@ -757,6 +883,8 @@ private fun DrawScope.drawPowerUp(p: PowerUp, worldTime: Float, paint: Paint) {
         PowerUpType.REPAIR -> NeonColors.Magenta to "+"
         PowerUpType.EMP_BOOST -> NeonColors.Violet to "E"
         PowerUpType.OVERDRIVE -> NeonColors.Amber to "OD"
+        PowerUpType.SCORE2X -> NeonColors.White to "2X"
+        PowerUpType.MAGNET_PULSE -> NeonColors.Orange to "◆"
     }
     val bob = sin(p.age * 6f) * 4f
     val y = p.y + bob
