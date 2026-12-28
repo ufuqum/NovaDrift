@@ -1,6 +1,7 @@
 package com.novadrift.game.data
 
 import android.content.Context
+import com.novadrift.game.engine.AchievementId
 import com.novadrift.game.engine.GameMode
 import com.novadrift.game.engine.PlayerLoadout
 import com.novadrift.game.engine.ShipId
@@ -90,6 +91,63 @@ class GamePreferences(context: Context) {
             prefs.edit().putBoolean(KEY_VIBRATION, value).apply()
         }
 
+    // --- Career stats (banked at game over) ---
+
+    var careerKills: Int
+        get() = prefs.getInt(KEY_CAREER_KILLS, 0)
+        set(value) { prefs.edit().putInt(KEY_CAREER_KILLS, value.coerceAtLeast(0)).apply() }
+
+    var careerBossKills: Int
+        get() = prefs.getInt(KEY_CAREER_BOSS_KILLS, 0)
+        set(value) { prefs.edit().putInt(KEY_CAREER_BOSS_KILLS, value.coerceAtLeast(0)).apply() }
+
+    var careerRuns: Int
+        get() = prefs.getInt(KEY_CAREER_RUNS, 0)
+        set(value) { prefs.edit().putInt(KEY_CAREER_RUNS, value.coerceAtLeast(0)).apply() }
+
+    var careerPlaySeconds: Long
+        get() = prefs.getLong(KEY_CAREER_PLAY_SECONDS, 0L)
+        set(value) { prefs.edit().putLong(KEY_CAREER_PLAY_SECONDS, value.coerceAtLeast(0L)).apply() }
+
+    var careerCreditsEarned: Int
+        get() = prefs.getInt(KEY_CAREER_CREDITS_EARNED, 0)
+        set(value) { prefs.edit().putInt(KEY_CAREER_CREDITS_EARNED, value.coerceAtLeast(0)).apply() }
+
+    var bestCombo: Int
+        get() = prefs.getInt(KEY_BEST_COMBO, 1)
+        set(value) { if (value > bestCombo) prefs.edit().putInt(KEY_BEST_COMBO, value).apply() }
+
+    // --- Achievements ---
+
+    fun unlockedAchievements(): Set<AchievementId> {
+        val names = prefs.getStringSet(KEY_ACHIEVEMENTS, emptySet()) ?: emptySet()
+        return names.mapNotNull { name -> AchievementId.entries.firstOrNull { it.name == name } }.toSet()
+    }
+
+    fun unlockAchievement(id: AchievementId) {
+        val names = (prefs.getStringSet(KEY_ACHIEVEMENTS, emptySet()) ?: emptySet()) + id.name
+        prefs.edit().putStringSet(KEY_ACHIEVEMENTS, names).apply()
+    }
+
+    // --- Daily challenge best (per calendar day) ---
+
+    fun dailyBest(epochDay: Long): Int {
+        return if (prefs.getLong(KEY_DAILY_DAY, -1L) == epochDay) {
+            prefs.getInt(KEY_DAILY_BEST, 0)
+        } else {
+            0
+        }
+    }
+
+    fun setDailyBest(epochDay: Long, score: Int) {
+        if (score > dailyBest(epochDay)) {
+            prefs.edit()
+                .putLong(KEY_DAILY_DAY, epochDay)
+                .putInt(KEY_DAILY_BEST, score)
+                .apply()
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "nova_drift_prefs_v2"
         private const val KEY_HIGH_SCORE = "high_score"
@@ -100,5 +158,14 @@ class GamePreferences(context: Context) {
         private const val KEY_MUSIC = "music_enabled"
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_VIBRATION = "vibration_enabled"
+        private const val KEY_CAREER_KILLS = "career_kills"
+        private const val KEY_CAREER_BOSS_KILLS = "career_boss_kills"
+        private const val KEY_CAREER_RUNS = "career_runs"
+        private const val KEY_CAREER_PLAY_SECONDS = "career_play_seconds"
+        private const val KEY_CAREER_CREDITS_EARNED = "career_credits_earned"
+        private const val KEY_BEST_COMBO = "best_combo"
+        private const val KEY_ACHIEVEMENTS = "achievements"
+        private const val KEY_DAILY_DAY = "daily_day"
+        private const val KEY_DAILY_BEST = "daily_best"
     }
 }
