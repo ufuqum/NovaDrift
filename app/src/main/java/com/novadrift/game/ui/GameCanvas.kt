@@ -500,6 +500,8 @@ private fun DrawScope.drawEnemies(engine: GameEngine) {
             EnemyType.WEAVER -> drawWeaver(e)
             EnemyType.MINELAYER -> drawMinelayer(e, engine.worldTime)
             EnemyType.MINE -> drawMine(e, engine.worldTime)
+            EnemyType.BOMBER -> drawBomber(e, engine.worldTime)
+            EnemyType.SHIELDER -> drawShielder(e, engine.worldTime)
             EnemyType.MINI_BOSS -> drawMiniBoss(e, engine.worldTime)
             EnemyType.BOSS -> drawBoss(e, engine.worldTime)
         }
@@ -707,6 +709,86 @@ private fun DrawScope.drawMinelayer(e: Enemy, worldTime: Float) {
             val pct = (e.hp.toFloat() / e.maxHp.toFloat()).coerceIn(0f, 1f)
             drawRect(Color(0x99000000), Offset(-barW / 2f, -e.radius - 20f), Size(barW, 8f))
             drawRect(Brush.horizontalGradient(listOf(NeonColors.Orange, c)), Offset(-barW / 2f, -e.radius - 20f), Size(barW * pct, 8f))
+        }
+    }
+}
+
+private fun DrawScope.drawBomber(e: Enemy, worldTime: Float) {
+    val c = if (e.hitFlashTimer > 0f) Color.White else NeonColors.Orange
+    withTransform({ translate(e.x, e.y) }) {
+        // Squat bomb-laden hull — wide, slow and threatening
+        val hull = Path().apply {
+            moveTo(0f, -e.radius * 0.72f)
+            quadraticBezierTo(e.radius * 0.95f, -e.radius * 0.55f, e.radius * 0.88f, e.radius * 0.10f)
+            quadraticBezierTo(e.radius * 0.72f, e.radius * 0.80f, 0f, e.radius * 0.86f)
+            quadraticBezierTo(-e.radius * 0.72f, e.radius * 0.80f, -e.radius * 0.88f, e.radius * 0.10f)
+            quadraticBezierTo(-e.radius * 0.95f, -e.radius * 0.55f, 0f, -e.radius * 0.72f)
+            close()
+        }
+        drawPath(hull, c.copy(alpha = 0.30f), style = Stroke(14f))
+        drawPath(hull, Brush.radialGradient(listOf(Color(0xFF4A2508), Color(0xFF160B02))))
+        drawPath(hull, c, style = Stroke(4.6f))
+
+        // Bomb bay hatch with blinking payload lights
+        val blink = if (sin(worldTime * 6f) > 0f) 0.95f else 0.25f
+        drawRect(Color(0xFF10131F), Offset(-e.radius * 0.5f, e.radius * 0.18f), Size(e.radius, e.radius * 0.34f))
+        drawCircle(NeonColors.Red.copy(alpha = blink), 7f, Offset(-e.radius * 0.26f, e.radius * 0.35f))
+        drawCircle(NeonColors.Red.copy(alpha = blink), 7f, Offset(0f, e.radius * 0.35f))
+        drawCircle(NeonColors.Red.copy(alpha = blink), 7f, Offset(e.radius * 0.26f, e.radius * 0.35f))
+
+        // Twin stubby engine pods up top
+        drawLine(NeonColors.Amber, Offset(-e.radius * 0.45f, -e.radius * 0.50f), Offset(-e.radius * 0.45f, -e.radius * 0.78f), 5f, StrokeCap.Round)
+        drawLine(NeonColors.Amber, Offset(e.radius * 0.45f, -e.radius * 0.50f), Offset(e.radius * 0.45f, -e.radius * 0.78f), 5f, StrokeCap.Round)
+
+        if (e.hp < e.maxHp) {
+            val barW = e.radius * 1.7f
+            val pct = (e.hp.toFloat() / e.maxHp.toFloat()).coerceIn(0f, 1f)
+            drawRect(Color(0x99000000), Offset(-barW / 2f, -e.radius - 20f), Size(barW, 8f))
+            drawRect(Brush.horizontalGradient(listOf(NeonColors.Orange, c)), Offset(-barW / 2f, -e.radius - 20f), Size(barW * pct, 8f))
+        }
+    }
+}
+
+private fun DrawScope.drawShielder(e: Enemy, worldTime: Float) {
+    val c = if (e.hitFlashTimer > 0f) Color.White else NeonColors.Teal
+    withTransform({ translate(e.x, e.y) }) {
+        // Pentagon support craft
+        val hull = Path().apply {
+            for (i in 0 until 5) {
+                val a = (i * 72.0 - 90.0) * PI / 180.0
+                val px = (cos(a) * e.radius).toFloat()
+                val py = (sin(a) * e.radius).toFloat()
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        drawPath(hull, c.copy(alpha = 0.30f), style = Stroke(14f))
+        drawPath(hull, Brush.radialGradient(listOf(Color(0xFF0B3A34), Color(0xFF04140F))))
+        drawPath(hull, c, style = Stroke(4.6f))
+
+        // Pulsing core lens
+        drawCircle(Color(0xFF10131F), e.radius * 0.34f, Offset.Zero)
+        drawCircle(c.copy(alpha = 0.6f + 0.4f * abs(sin(worldTime * 3f))), e.radius * 0.2f, Offset.Zero)
+
+        // Rotating dashed shield ring while the shield is up
+        if (e.shielded) {
+            drawCircle(
+                color = c.copy(alpha = 0.75f),
+                radius = e.radius * 1.45f,
+                center = Offset.Zero,
+                style = Stroke(
+                    width = 5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f), worldTime * 160f)
+                )
+            )
+            drawCircle(c.copy(alpha = 0.10f), e.radius * 1.45f, Offset.Zero)
+        }
+
+        if (e.hp < e.maxHp) {
+            val barW = e.radius * 1.7f
+            val pct = (e.hp.toFloat() / e.maxHp.toFloat()).coerceIn(0f, 1f)
+            drawRect(Color(0x99000000), Offset(-barW / 2f, -e.radius - 26f), Size(barW, 8f))
+            drawRect(Brush.horizontalGradient(listOf(NeonColors.Teal, c)), Offset(-barW / 2f, -e.radius - 26f), Size(barW * pct, 8f))
         }
     }
 }
