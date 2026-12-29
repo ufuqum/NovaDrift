@@ -19,8 +19,11 @@ import com.novadrift.game.engine.PowerUp
 import com.novadrift.game.engine.PowerUpType
 import com.novadrift.game.engine.ShipId
 import com.novadrift.game.engine.UpgradeType
+import com.novadrift.game.engine.WeaponId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -340,13 +343,197 @@ class GameEngineTest {
             bossKillsThisRun = 0,
             careerBossKills = 10,
             careerCreditsEarned = 20_000,
-            unlockedShips = 4,
-            totalShips = 4
+            unlockedShips = 5,
+            totalShips = 5
         )
         val newly = Achievements.evaluate(ctx, emptySet())
         assertEquals(AchievementId.entries.size, newly.size)
 
         val stillLocked = Achievements.evaluate(ctx, newly.toSet())
         assertTrue(stillLocked.isEmpty())
+    }
+
+    // --- v3.1 merge: permanent weapons, Time Attack, new enemies, PHANTOM ---
+
+    @Test
+    fun phantomGlassCannonLoadoutAppliesStats() {
+        val engine = GameEngine(random = Random(16))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(ship = ShipId.PHANTOM))
+        assertEquals(2, engine.player.maxLives)
+        assertEquals(2, engine.player.lives)
+        assertFalse("PHANTOM has no starting shield", engine.player.hasShield)
+    }
+
+    @Test
+    fun scatterWeaponFiresFiveBulletFan() {
+        val engine = GameEngine(random = Random(17))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(ship = ShipId.NOVA_X, weapon = WeaponId.SCATTER))
+        engine.enemies.clear()
+        engine.bullets.clear()
+
+        repeat(12) { engine.step(1f / 60f) } // first volley after the initial cooldown
+
+        val fan = engine.bullets.filter { it.fromPlayer }
+        assertEquals("Scatter fires a 5-bolt fan", 5, fan.size)
+        assertTrue("Fan bolts should spread horizontally", fan.map { it.vx }.distinct().size >= 3)
+    }
+
+    @Test
+    fun railgunBoltPiercesThroughEnemyInsteadOfBeingConsumed() {
+        val engine = GameEngine(random = Random(18))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(ship = ShipId.NOVA_X, weapon = WeaponId.RAILGUN))
+        engine.enemies.clear()
+        engine.bullets.clear()
+
+        val x = engine.player.x
+        val target = Enemy(
+            id = 601L,
+            type = EnemyType.SCOUT,
+            x = x,
+            y = engine.player.y - 420f,
+            vx = 0f,
+            vy = 0f,
+            baseX = x,
+            radius = 30f,
+            hp = 1,
+            maxHp = 1,
+            scoreValue = 100
+        )
+        engine.enemies.add(target)
+
+        repeat(12) { engine.step(1f / 60f) }
+        assertEquals("Railgun fires a single bolt", 1, engine.bullets.count { it.fromPlayer })
+        val bolt = engine.bullets.first { it.fromPlayer }
+        assertTrue("Bolt starts with pierce charges", bolt.pierce >= 1)
+
+        // The bolt survives its first hit and keeps flying (registers lastHitId, not consumed)
+        var survivedHit = false
+        repeat(90) {
+            engine.step(1f / 60f)
+            if (engine.bullets.any { it.fromPlayer && it.lastHitId == 601L }) survivedHit = true
+        }
+        assertTrue("Target should be destroyed by the bolt", engine.enemies.none { it.id == 601L })
+        assertTrue("Railgun bolt should pierce through its first target", survivedHit)
+    }
+
+    @Test
+    fun shielderBlocksOrdinaryDamageWhileShieldIsUp() {
+        val engine = GameEngine(random = Random(19))
+        engine.startNewGame(GameMode.SECTOR)
+        val shielder = Enemy(
+            id = 603L,
+            type = EnemyType.SHIELDER,
+            x = engine.player.x,
+            y = engine.player.y - 260f,
+            vx = 0f,
+            vy = 0f,
+            baseX = engine.player.x,
+            radius = 36f,
+            hp = 3,
+            maxHp = 3,
+            scoreValue = 240,
+            shielded = true,
+            shieldTimer = 2.5f
+        )
+        engine.enemies.add(shielder)
+
+        // Twin lasers hammer it for 0.75s — the shield absorbs everything
+        repeat(45) { engine.step(1f / 60f) }
+        assertTrue(
+            "Shielder should absorb ordinary damage while shielded",
+            engine.enemies.any { it.id == 603L && it.hp == 3 }
+        )
+
+        // EMP blasts bypass the shield entirely
+        engine.player.empCharge = GameConstants.EMP_MAX
+        engine.triggerEmp()
+        assertTrue(
+            "EMP should destroy the shielder through its shield",
+            engine.enemies.none { it.id == 603L }
+        )
+    }
+
+    @Test
+    fun timeAttackModeExposesCountdownInHudThatTicksDown() {
+        val engine = GameEngine(random = Random(20))
+        engine.startNewGame(GameMode.SECTOR)
+        assertNull("No countdown outside Time Attack", engine.getHudSnapshot().timeRemaining)
+
+        engine.startNewGame(GameMode.TIME_ATTACK)
+        assertEquals(GameConstants.TIME_ATTACK_DURATION, engine.modeTimeRemaining, 0.01f)
+        val before = engine.getHudSnapshot().timeRemaining
+        assertNotNull(before)
+
+        repeat(60) { engine.step(1f / 60f) }
+        val after = engine.getHudSnapshot().timeRemaining
+        assertNotNull(after)
+        assertTrue("Countdown should tick down", after!! < before!!)
+    }
+
+    @Test
+    fun timeAttackRunEndsInGameOverWhenTimeExpires() {
+        val engine = GameEngine(random = Random(21))
+        engine.startNewGame(GameMode.TIME_ATTACK)
+        assertEquals(GamePhase.PLAYING, engine.phase)
+
+        // step() clamps dt to 0.05s, so 150s needs 3000 steps. Keep the field
+        // clear so the timeout — not combat — is what ends the run.
+        repeat(3200) {
+            if (engine.phase == GamePhase.PLAYING) {
+                engine.step(0.05f)
+                engine.enemies.clear()
+                engine.bullets.removeAll { !it.fromPlayer }
+            }
+        }
+
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertEquals(0f, engine.modeTimeRemaining, 0.001f)
+    }
+
+    @Test
+    fun energyCoreUpgradeSpeedsUpOverdriveCharge() {
+        val plain = GameEngine(random = Random(22))
+        plain.startNewGame(GameMode.SECTOR)
+        val boosted = GameEngine(random = Random(22))
+        boosted.startNewGame(GameMode.SECTOR, PlayerLoadout(upgradeLevels = mapOf(UpgradeType.ENERGY_CORE to 5)))
+
+        // Charge is banked on kills — same 3 stationary scouts in the twin-laser line
+        for (engine in listOf(plain, boosted)) {
+            engine.enemies.clear()
+            engine.bullets.clear()
+            repeat(3) { i ->
+                engine.enemies.add(
+                    Enemy(
+                        id = 700L + i,
+                        type = EnemyType.SCOUT,
+                        x = engine.player.x,
+                        y = engine.player.y - 380f - i * 90f,
+                        vx = 0f,
+                        vy = 0f,
+                        baseX = engine.player.x,
+                        radius = 30f,
+                        hp = 1,
+                        maxHp = 1,
+                        scoreValue = 100
+                    )
+                )
+            }
+        }
+
+        repeat(40) {
+            plain.step(1f / 60f)
+            boosted.step(1f / 60f)
+            // Strip random wave spawns & enemy bullets so both runs stay identical
+            plain.enemies.removeAll { it.id < 700L }
+            boosted.enemies.removeAll { it.id < 700L }
+            plain.bullets.removeAll { !it.fromPlayer }
+            boosted.bullets.removeAll { !it.fromPlayer }
+        }
+
+        assertTrue("Scouts should have been destroyed", plain.enemies.none { it.id >= 700L })
+        assertTrue(
+            "ENERJİ ÇEKİRDEĞİ should charge Overdrive faster",
+            boosted.player.overdriveCharge > plain.player.overdriveCharge
+        )
     }
 }
