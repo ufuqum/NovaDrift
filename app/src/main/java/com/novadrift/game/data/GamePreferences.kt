@@ -6,6 +6,7 @@ import com.novadrift.game.engine.GameMode
 import com.novadrift.game.engine.PlayerLoadout
 import com.novadrift.game.engine.ShipId
 import com.novadrift.game.engine.UpgradeType
+import com.novadrift.game.engine.WeaponId
 
 class GamePreferences(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -59,6 +60,26 @@ class GamePreferences(context: Context) {
         prefs.edit().putBoolean("ship_unlocked_${ship.name}", true).apply()
     }
 
+    // --- Permanent primary weapons (persist across runs, unlike in-run power-ups) ---
+
+    var selectedWeapon: WeaponId
+        get() {
+            val name = prefs.getString(KEY_WEAPON, WeaponId.PLASMA.name) ?: WeaponId.PLASMA.name
+            return runCatching { WeaponId.valueOf(name) }.getOrDefault(WeaponId.PLASMA)
+        }
+        set(value) {
+            prefs.edit().putString(KEY_WEAPON, value.name).apply()
+        }
+
+    fun isWeaponUnlocked(weapon: WeaponId): Boolean {
+        if (weapon.unlockCost == 0) return true
+        return prefs.getBoolean("weapon_unlocked_${weapon.name}", false)
+    }
+
+    fun unlockWeapon(weapon: WeaponId) {
+        prefs.edit().putBoolean("weapon_unlocked_${weapon.name}", true).apply()
+    }
+
     fun getUpgradeLevel(type: UpgradeType): Int {
         return prefs.getInt("upg_${type.name}", 0).coerceIn(0, type.maxLevel)
     }
@@ -70,7 +91,8 @@ class GamePreferences(context: Context) {
     fun loadLoadout(): PlayerLoadout {
         val levels = UpgradeType.entries.associateWith { getUpgradeLevel(it) }
         val ship = if (isShipUnlocked(selectedShip)) selectedShip else ShipId.NOVA_X
-        return PlayerLoadout(ship = ship, upgradeLevels = levels)
+        val weapon = if (isWeaponUnlocked(selectedWeapon)) selectedWeapon else WeaponId.PLASMA
+        return PlayerLoadout(ship = ship, upgradeLevels = levels, weapon = weapon)
     }
 
     var musicEnabled: Boolean
@@ -155,6 +177,7 @@ class GamePreferences(context: Context) {
         private const val KEY_CREDITS = "credits"
         private const val KEY_SHIP = "selected_ship"
         private const val KEY_MODE = "selected_mode"
+        private const val KEY_WEAPON = "selected_weapon"
         private const val KEY_MUSIC = "music_enabled"
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_VIBRATION = "vibration_enabled"

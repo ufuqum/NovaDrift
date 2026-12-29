@@ -12,6 +12,7 @@ enum class GameMode(val label: String, val desc: String) {
     SECTOR("SEKTÖR", "Aşamalı dalgalar, mini-boss & boss"),
     ENDLESS("SONSUZ", "Sınırsız rekor avı • bossesuz"),
     BOSS_RUSH("BOSS HÜCUMU", "Doğrudan dev boss savaşları"),
+    TIME_ATTACK("ZAMANA KARŞI", "${GameConstants.TIME_ATTACK_DURATION.toInt()} saniyede en yüksek skoru yap"),
     DAILY("GÜNLÜK", "Her gün yeni kilitli zorluk")
 }
 
@@ -59,16 +60,66 @@ enum class ShipId(
         primaryColorArgb = 0xFF22C55EL,
         accentColorArgb = 0xFF00F0FFL
     ),
+    PHANTOM(
+        displayName = "PHANTOM",
+        tag = "Cam Topu • Aşırı Hasar",
+        unlockCost = 950,
+        baseLives = 2,
+        baseSpeedMult = 1.16f,
+        baseDamageMult = 1.55f,
+        baseFireRateMult = 1.3f,
+        primaryColorArgb = 0xFFFFFFFFL,
+        accentColorArgb = 0xFFA855F7L
+    ),
     SERAPH(
         displayName = "SERAPH",
-        tag = "Yıkım Meleği • Cam Topu",
-        unlockCost = 1000,
+        tag = "Işık Hızı • Cam Topu",
+        unlockCost = 1200,
         baseLives = 2,
-        baseSpeedMult = 1.22f,
-        baseDamageMult = 1.6f,
-        baseFireRateMult = 1.3f,
+        baseSpeedMult = 1.34f,
+        baseDamageMult = 1.2f,
+        baseFireRateMult = 1.42f,
         primaryColorArgb = 0xFFFDE68AL,
         accentColorArgb = 0xFFFF2E93L
+    )
+}
+
+/**
+ * Permanent primary weapons. Unlocked once with credits in the Hangar (like ships) and then
+ * stay equipped across every run until the player switches — distinct from the temporary
+ * TRIPLE/RAPID power-ups picked up mid-run.
+ */
+enum class WeaponId(
+    val displayName: String,
+    val tag: String,
+    val unlockCost: Int,
+    val fireRateMult: Float,
+    val damageMult: Float,
+    val colorArgb: Long
+) {
+    PLASMA(
+        displayName = "PLAZMA",
+        tag = "Dengeli ikiz atış",
+        unlockCost = 0,
+        fireRateMult = 1.0f,
+        damageMult = 1.0f,
+        colorArgb = 0xFF00F0FFL
+    ),
+    SCATTER(
+        displayName = "DAĞILIM TOPU",
+        tag = "Geniş açılı 5'li saçma, gruplara karşı güçlü",
+        unlockCost = 240,
+        fireRateMult = 0.9f,
+        damageMult = 0.6f,
+        colorArgb = 0xFF22C55EL
+    ),
+    RAILGUN(
+        displayName = "RAYLI TOP",
+        tag = "Yavaş ama delici tek atış, düşmanları deler geçer",
+        unlockCost = 520,
+        fireRateMult = 0.42f,
+        damageMult = 2.3f,
+        colorArgb = 0xFFFACC15L
     )
 }
 
@@ -85,7 +136,8 @@ enum class UpgradeType(
     HULL("GÖVDE ZIRHI", "Başlangıç canını artır", 4, 90, 110, 0xFFFF2E93L),
     MISSILES("GÜDÜMLÜ FÜZE", "Hedef takip eden roketler", 4, 110, 120, 0xFFFF4D6DL),
     DRONES("ORBİTAL DRONE", "Yanda ateş eden destek drone", 2, 180, 260, 0xFFA855F7L),
-    MAGNET("KREDİ MIKNATISI", "Kredileri uzaktan çeker", 4, 55, 65, 0xFF22C55EL);
+    MAGNET("KREDİ MIKNATISI", "Kredileri uzaktan çeker", 4, 55, 65, 0xFF22C55EL),
+    ENERGY_CORE("ENERJİ ÇEKİRDEĞİ", "EMP & Overdrive şarj hızını artırır", 5, 65, 70, 0xFF14B8A6L);
 
     fun costForNextLevel(currentLevel: Int): Int {
         return baseCost + currentLevel * costStep
@@ -94,7 +146,8 @@ enum class UpgradeType(
 
 data class PlayerLoadout(
     val ship: ShipId = ShipId.NOVA_X,
-    val upgradeLevels: Map<UpgradeType, Int> = emptyMap()
+    val upgradeLevels: Map<UpgradeType, Int> = emptyMap(),
+    val weapon: WeaponId = WeaponId.PLASMA
 ) {
     fun level(type: UpgradeType): Int = (upgradeLevels[type] ?: 0).coerceIn(0, type.maxLevel)
 }
@@ -171,6 +224,8 @@ enum class EnemyType {
     WEAVER,
     MINELAYER,
     MINE,
+    BOMBER,
+    SHIELDER,
     MINI_BOSS,
     BOSS
 }
@@ -267,7 +322,11 @@ data class Bullet(
     val damage: Int,
     val fromPlayer: Boolean,
     val colorArgb: Long,
-    var life: Float = 4f
+    var life: Float = 4f,
+    /** Remaining pierce charges (railgun bolts punch through enemies). */
+    var pierce: Int = 0,
+    /** Last enemy this bullet damaged — prevents multi-frame re-hits on the same target. */
+    var lastHitId: Long = -1L
 )
 
 data class HomingMissile(
@@ -324,7 +383,9 @@ data class Enemy(
     var hitFlashTimer: Float = 0f,
     var phaseOffset: Float = 0f,
     var patternTimer: Float = 0f,
-    var bossPhase: Int = 1
+    var bossPhase: Int = 1,
+    var shielded: Boolean = false,
+    var shieldTimer: Float = 0f
 )
 
 data class PowerUp(
@@ -401,7 +462,9 @@ data class HudSnapshot(
     val bannerText: String? = null,
     val bannerSubtext: String? = null,
     val bannerAlpha: Float = 0f,
-    val waveProgress: Float = 0f
+    val waveProgress: Float = 0f,
+    /** Remaining Time Attack seconds; null in other modes. */
+    val timeRemaining: Float? = null
 )
 
 object GameConstants {
@@ -417,6 +480,7 @@ object GameConstants {
     const val MAX_COMBO = 12
     const val EMP_MAX = 100f
     const val OVERDRIVE_MAX = 100f
+    const val TIME_ATTACK_DURATION = 150f
 
     const val COLOR_BG = 0xFF060714L
     const val COLOR_CYAN = 0xFF00F0FFL
@@ -428,4 +492,5 @@ object GameConstants {
     const val COLOR_WHITE = 0xFFFFFFFFL
     const val COLOR_SLATE = 0xFF7DD3FCL
     const val COLOR_ORANGE = 0xFFFF7A18L
+    const val COLOR_TEAL = 0xFF14B8A6L
 }
