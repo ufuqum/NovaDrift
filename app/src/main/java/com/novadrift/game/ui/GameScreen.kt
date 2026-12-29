@@ -377,6 +377,22 @@ fun GameScreen(
                         soundEngine.play(GameEvent.POWER_UP)
                     }
                 },
+                isWeaponUnlocked = { prefs.isWeaponUnlocked(it) },
+                onSelectWeapon = { weapon ->
+                    prefs.selectedWeapon = weapon
+                    loadout = prefs.loadLoadout()
+                    soundEngine.play(GameEvent.CREDIT_PICKUP)
+                },
+                onBuyWeapon = { weapon ->
+                    if (credits >= weapon.unlockCost) {
+                        prefs.credits -= weapon.unlockCost
+                        prefs.unlockWeapon(weapon)
+                        prefs.selectedWeapon = weapon
+                        credits = prefs.credits
+                        loadout = prefs.loadLoadout()
+                        soundEngine.play(GameEvent.POWER_UP)
+                    }
+                },
                 onUpgrade = { type ->
                     val lvl = loadout.level(type)
                     val cost = type.costForNextLevel(lvl)
@@ -529,7 +545,11 @@ private fun GameHud(
                             horizontalAlignment = Alignment.End
                         ) {
                             Text(
-                                text = if (hud.mode == GameMode.BOSS_RUSH) "BOSS #${hud.wave}" else "D${hud.wave} • ${hud.sectorName}",
+                                text = when (hud.mode) {
+                                    GameMode.BOSS_RUSH -> "BOSS #${hud.wave}"
+                                    GameMode.TIME_ATTACK -> "⏱ D${hud.wave}"
+                                    else -> "D${hud.wave} • ${hud.sectorName}"
+                                },
                                 color = NeonColors.Magenta,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
@@ -602,6 +622,36 @@ private fun GameHud(
                                 )
                             )
                         }
+                    }
+                }
+            }
+
+            if (hud.timeRemaining != null) {
+                Spacer(Modifier.height(10.dp))
+                val urgent = hud.timeRemaining < 20f
+                val timeColor = if (urgent) NeonColors.Red else NeonColors.Teal
+                SciFiPanel(accent = timeColor, cutSize = 10.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        GlowText(
+                            text = "⏱ KALAN SÜRE",
+                            color = timeColor,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.6.sp,
+                            blurRadius = 10f
+                        )
+                        Text(
+                            text = "%d:%02d".format(hud.timeRemaining.toInt() / 60, hud.timeRemaining.toInt() % 60),
+                            color = if (urgent) timeColor else NeonColors.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
@@ -856,7 +906,7 @@ private fun MenuOverlay(
                         modifier = Modifier.padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // 2x2 mode grid keeps Turkish labels on one line
+                        // Two-row mode grid (2 + 3) keeps Turkish labels on one line
                         for (modeRow in listOf(GameMode.entries.take(2), GameMode.entries.drop(2))) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -868,6 +918,7 @@ private fun MenuOverlay(
                                         GameMode.SECTOR -> NeonColors.Cyan
                                         GameMode.ENDLESS -> NeonColors.Violet
                                         GameMode.BOSS_RUSH -> NeonColors.Red
+                                        GameMode.TIME_ATTACK -> NeonColors.Teal
                                         GameMode.DAILY -> NeonColors.Emerald
                                     }
                                     val tabShape = CutCornerShape(6.dp)
