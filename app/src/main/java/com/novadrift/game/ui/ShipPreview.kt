@@ -9,6 +9,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.novadrift.game.engine.ShipId
+import com.novadrift.game.engine.WeaponId
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Draws a richly layered, metallic-neon silhouette for each playable ship centered at (0, 0).
@@ -204,6 +208,58 @@ fun DrawScope.drawShipModel(
             drawCanopy(0f, -8f, 12f, 16f, accent)
         }
 
+        ShipId.PHANTOM -> {
+            // Triple dagger exhausts — a glass-cannon interceptor
+            drawEngineNozzle(-9f, 26f, 5.5f, accent)
+            drawEngineNozzle(9f, 26f, 5.5f, accent)
+            drawPlasmaThruster(-9f, 28f, 6.5f, flameLength * 1.1f, primary, accent)
+            drawPlasmaThruster(9f, 28f, 6.5f, flameLength * 1.1f, primary, accent)
+            drawPlasmaThruster(0f, 30f, 9f, flameLength * 1.5f, primary, accent)
+
+            // Slim dagger hull
+            val dagger = Path().apply {
+                moveTo(0f, -60f)
+                lineTo(7f, -24f)
+                lineTo(10f, 20f)
+                lineTo(0f, 32f)
+                lineTo(-10f, 20f)
+                lineTo(-7f, -24f)
+                close()
+            }
+            drawPath(dagger, primary.copy(alpha = 0.30f), style = Stroke(12f))
+            drawPath(
+                dagger,
+                Brush.linearGradient(
+                    listOf(Color(0xFF2E1A4A), Color(0xFF120A22), Color(0xFF241438)),
+                    start = Offset(-12f, -56f),
+                    end = Offset(12f, 30f)
+                )
+            )
+
+            // Phase fins — translucent vanes that shimmer like a cloaking ghost
+            for (side in listOf(-1f, 1f)) {
+                val fin = Path().apply {
+                    moveTo(side * 8f, -16f)
+                    quadraticBezierTo(side * 34f, -8f, side * 48f, 26f)
+                    quadraticBezierTo(side * 30f, 20f, side * 12f, 24f)
+                    close()
+                }
+                drawPath(fin, primary.copy(alpha = 0.20f), style = Stroke(8f))
+                drawPath(fin, accent.copy(alpha = 0.28f))
+                drawPath(fin, accent, style = Stroke(2f))
+            }
+
+            // Violet energy spine
+            drawLine(accent, Offset(0f, -30f), Offset(0f, 24f), 3.2f, StrokeCap.Round)
+            drawWeaponPod(-6f, -2f, primary)
+            drawWeaponPod(6f, -2f, primary)
+            drawPath(dagger, primary, style = Stroke(3.2f))
+            // Ghost nose
+            drawCircle(Color.White, 4.5f, Offset(0f, -58f))
+            drawCircle(accent.copy(alpha = 0.7f), 9f, Offset(0f, -58f))
+            drawCanopy(0f, -14f, 6.5f, 15f, accent)
+        }
+
         ShipId.SERAPH -> {
             // Triple plasma core exhaust
             drawPlasmaThruster(-9f, 26f, 5.5f, flameLength * 1.05f, primary, accent)
@@ -278,8 +334,41 @@ fun DrawScope.drawShipModel(
     }
 }
 
-private fun DrawScope.drawWeaponPod(x: Float, y: Float, glow: Color) {
-    drawRect(
+/**
+ * Draws a compact icon for a permanent primary weapon centered at (0, 0) — used by the
+ * Hangar weapon armory cards.
+ */
+fun DrawScope.drawWeaponIcon(weapon: WeaponId, color: Color) {
+    when (weapon) {
+        WeaponId.PLASMA -> {
+            // Twin parallel bolts
+            drawLine(color, Offset(-7f, -20f), Offset(-7f, 20f), 6f, StrokeCap.Round)
+            drawLine(color, Offset(7f, -20f), Offset(7f, 20f), 6f, StrokeCap.Round)
+            drawCircle(Color.White, 3f, Offset(-7f, -20f))
+            drawCircle(Color.White, 3f, Offset(7f, -20f))
+        }
+        WeaponId.SCATTER -> {
+            // Five-bolt fan spreading upward
+            for (a in listOf(-34f, -17f, 0f, 17f, 34f)) {
+                val rad = a * (PI.toFloat() / 180f)
+                val dx = sin(rad)
+                val dy = -cos(rad)
+                drawLine(color, Offset(dx * 8f, dy * 8f), Offset(dx * 26f, dy * 26f), 5f, StrokeCap.Round)
+            }
+            drawCircle(color, 7f, Offset(0f, 0f))
+            drawCircle(Color.White, 3f, Offset(0f, 0f))
+        }
+        WeaponId.RAILGUN -> {
+            // Single thick piercing bolt with charge rails
+            drawLine(Color.White, Offset(0f, -26f), Offset(0f, 26f), 7f, StrokeCap.Round)
+            drawLine(color, Offset(-8f, -20f), Offset(-8f, 20f), 3f, StrokeCap.Round)
+            drawLine(color, Offset(8f, -20f), Offset(8f, 20f), 3f, StrokeCap.Round)
+            drawCircle(Color.White, 4f, Offset(0f, -26f))
+        }
+    }
+}
+
+private fun DrawScope.drawWeaponPod(x: Float, y: Float, glow: Color) {    drawRect(
         color = Color(0xFF1E293B),
         topLeft = Offset(x - 4f, y - 16f),
         size = Size(8f, 22f)
