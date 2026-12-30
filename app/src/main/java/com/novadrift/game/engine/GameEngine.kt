@@ -233,6 +233,7 @@ class GameEngine(
         player.droneFireCooldown = 0.6f
         player.tripleShotTimer = 0f
         player.rapidFireTimer = 0f
+        player.regenTimer = 110f - loadout.level(UpgradeType.REGEN) * 20f
         player.scoreBoostTimer = 0f
         player.empCharge = 50f
         player.overdriveCharge = 35f
@@ -358,14 +359,15 @@ class GameEngine(
             addScore(clearedBullets * 20)
         }
 
-        // Damage all enemies on screen
+        // Damage all enemies on screen (EMP REAKTÖRÜ piles on extra damage)
+        val reactorBonus = loadout.level(UpgradeType.EMP_REACTOR) * 5
         val copy = ArrayList(enemies)
         for (enemy in copy) {
             val dmg = when (enemy.type) {
                 EnemyType.BOSS -> 20
                 EnemyType.MINI_BOSS -> 16
                 else -> 14
-            }
+            } + reactorBonus
             damageEnemy(enemy, dmg, isEmp = true)
         }
 
@@ -573,6 +575,23 @@ class GameEngine(
 
         if (player.invulnerableTimer > 0f) player.invulnerableTimer = max(0f, player.invulnerableTimer - dt)
         if (player.muzzleFlashTimer > 0f) player.muzzleFlashTimer = max(0f, player.muzzleFlashTimer - dt)
+
+        // REJENERASYON: wounded ships slowly patch themselves up
+        val regenLvl = loadout.level(UpgradeType.REGEN)
+        val regenInterval = 110f - regenLvl * 20f
+        if (regenLvl > 0 && player.lives > 0 && player.lives < player.maxLives) {
+            player.regenTimer -= dt
+            if (player.regenTimer <= 0f) {
+                player.regenTimer = regenInterval
+                player.lives += 1
+                addFloatingText(player.x, player.y - 118f, "+1 CAN", GameConstants.COLOR_EMERALD, 1.3f)
+                spawnBurst(player.x, player.y, GameConstants.COLOR_EMERALD, 14, 280f)
+                emit(GameEvent.POWER_UP)
+            }
+        } else {
+            player.regenTimer = regenInterval
+        }
+
         if (player.tripleShotTimer > 0f) player.tripleShotTimer = max(0f, player.tripleShotTimer - dt)
         if (player.rapidFireTimer > 0f) player.rapidFireTimer = max(0f, player.rapidFireTimer - dt)
         if (player.scoreBoostTimer > 0f) player.scoreBoostTimer = max(0f, player.scoreBoostTimer - dt)
@@ -663,6 +682,15 @@ class GameEngine(
                 )
             }
 
+            loadout.ship == ShipId.TITAN -> {
+                // Heavy twin cannons — fat slow bolts; a third center barrel at high PLAZMA GÜCÜ
+                bullets.add(Bullet(player.x - 22f, muzzleY + 4f, 0f, bulletSpeed * 0.95f, radius * 1.45f, dmg, true, mainColor))
+                bullets.add(Bullet(player.x + 22f, muzzleY + 4f, 0f, bulletSpeed * 0.95f, radius * 1.45f, dmg, true, mainColor))
+                if (weaponLvl >= 3) {
+                    bullets.add(Bullet(player.x, muzzleY - 4f, 0f, bulletSpeed * 1.05f, radius * 1.2f, dmg, true, GameConstants.COLOR_WHITE))
+                }
+            }
+
             loadout.ship == ShipId.VALKYRIE && weaponLvl >= 2 -> {
                 bullets.add(Bullet(player.x - 16f, muzzleY + 4f, -45f, bulletSpeed * 1.08f, radius, dmg, true, mainColor))
                 bullets.add(Bullet(player.x, muzzleY - 6f, 0f, bulletSpeed * 1.12f, radius + 1f, dmg, true, GameConstants.COLOR_WHITE))
@@ -739,7 +767,7 @@ class GameEngine(
                 if (hypot(m.x - e.x, m.y - e.y) < e.radius + 18f) {
                     hit = true
                     spawnBurst(m.x, m.y, GameConstants.COLOR_RED, 10, 260f)
-                    damageEnemy(e, m.damage, isEmp = false)
+                    damageEnemy(e, rollCriticalDamage(m.damage, e.x, e.y), isEmp = false)
                     break
                 }
             }
@@ -1555,7 +1583,7 @@ class GameEngine(
                 if (e.id == b.lastHitId) continue // already damaged this enemy; keep flying
                 if (hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
                     spawnBurst(b.x, b.y, b.colorArgb, 5, 260f)
-                    damageEnemy(e, b.damage, isEmp = false)
+                    damageEnemy(e, rollCriticalDamage(b.damage, e.x, e.y), isEmp = false)
                     if (b.pierce > 0) {
                         // Railgun bolts punch through — keep flying with one less pierce charge.
                         b.pierce -= 1
@@ -1645,7 +1673,10 @@ class GameEngine(
             EnemyType.BOMBER, EnemyType.SHIELDER -> 2
             else -> if (playRng.nextFloat() < 0.72f) 1 else 0
         }
-        val perOrb = max(1, enemy.creditValue / max(1, orbCount)) * (dailyModifiers?.creditMult ?: 1)
+        // KREDİ USTASI boosts every dropped orb value
+        val creditBonus = 1f + loadout.level(UpgradeType.CREDIT) * 0.15f
+        val perOrb = ((enemy.creditValue / max(1, orbCount)) *
+            (dailyModifiers?.creditMult ?: 1) * creditBonus).toInt().coerceAtLeast(1)
         repeat(orbCount) {
             val ang = playRng.nextFloat() * (PI.toFloat() * 2f)
             val spd = 80f + playRng.nextFloat() * 140f
@@ -1953,6 +1984,17 @@ class GameEngine(
                 Particle(x, y, cos(angle) * spd, sin(angle) * spd, 4f + atmosRng.nextFloat() * 8.5f, color, life, life)
             )
         }
+    }
+
+    /** KRİTİK SİSTEM: rolls a 2x critical hit for player weapons (playRng — gameplay-affecting). */
+    private fun rollCriticalDamage(baseDamage: Int, targetX: Float, targetY: Float): Int {
+        val chance = 0.04f * loadout.level(UpgradeType.CRITICAL)
+        if (chance > 0f && playRng.nextFloat() < chance) {
+            addFloatingText(targetX, targetY - 42f, "KRİTİK!", GameConstants.COLOR_RED, 1.1f)
+            spawnBurst(targetX, targetY, GameConstants.COLOR_RED, 6, 320f)
+            return baseDamage * 2
+        }
+        return baseDamage
     }
 
     /** Flings glowing hull shards from a destroyed ship — pure visual juice (atmosRng only). */
