@@ -536,4 +536,40 @@ class GameEngineTest {
             boosted.player.overdriveCharge > plain.player.overdriveCharge
         )
     }
+
+    @Test
+    fun enemyKillSpawnsRotatingDebrisThatDecays() {
+        val engine = GameEngine(random = Random(23))
+        engine.startNewGame(GameMode.SECTOR)
+        engine.enemies.clear()
+        engine.bullets.clear()
+        engine.enemies.add(
+            Enemy(
+                id = 710L,
+                type = EnemyType.SCOUT,
+                x = engine.player.x,
+                y = engine.player.y - 380f,
+                vx = 0f,
+                vy = 0f,
+                baseX = engine.player.x,
+                radius = 30f,
+                hp = 1,
+                maxHp = 1,
+                scoreValue = 100
+            )
+        )
+
+        repeat(40) {
+            engine.step(1f / 60f)
+            engine.enemies.removeAll { it.id < 700L }
+            engine.bullets.removeAll { !it.fromPlayer }
+        }
+
+        assertTrue("Kill should leave spinning debris shards", engine.debris.isNotEmpty())
+        assertTrue("Debris should rotate as it flies", engine.debris.all { it.rotationSpeed != 0f })
+
+        // Hull shards burn out within ~1.2s
+        repeat(90) { engine.step(1f / 60f) }
+        assertTrue("Debris should decay completely", engine.debris.isEmpty())
+    }
 }
