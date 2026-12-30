@@ -305,6 +305,7 @@ data class Player(
     var tripleShotTimer: Float = 0f,
     var rapidFireTimer: Float = 0f,
     var scoreBoostTimer: Float = 0f,
+    var muzzleFlashTimer: Float = 0f,
     var empCharge: Float = 50f,
     var overdriveCharge: Float = 35f,
     var overdriveTimer: Float = 0f,
@@ -407,6 +408,32 @@ data class Particle(
     var life: Float,
     val maxLife: Float,
     var drag: Float = 0.94f
+)
+
+/** Rotating hull shard — pure visual debris flung from destroyed ships. */
+data class Debris(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var rotation: Float,
+    var rotationSpeed: Float,
+    val size: Float,
+    val colorArgb: Long,
+    var life: Float,
+    val maxLife: Float,
+    val drag: Float = 0.955f
+)
+
+/** Far-background comet streaking across the star field (pure visual, no gameplay effect). */
+data class Comet(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var life: Float,
+    val maxLife: Float,
+    val colorArgb: Long
 )
 
 data class Shockwave(
