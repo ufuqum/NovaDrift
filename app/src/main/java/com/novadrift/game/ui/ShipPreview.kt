@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.novadrift.game.engine.ShipId
 import com.novadrift.game.engine.WeaponId
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -157,6 +158,52 @@ fun DrawScope.drawShipModel(
             drawPath(hull, primary, style = Stroke(3.6f))
             drawCircle(Color.White, 4.5f, Offset(0f, -56f))
             drawCanopy(0f, -14f, 8f, 20f, primary)
+        }
+
+        ShipId.VIPER -> {
+            // Twin thin exhausts + a long viper tail flame
+            drawEngineNozzle(-8f, 26f, 4.5f, accent)
+            drawEngineNozzle(8f, 26f, 4.5f, accent)
+            drawPlasmaThruster(-8f, 28f, 5.5f, flameLength * 1.15f, primary, accent)
+            drawPlasmaThruster(8f, 28f, 5.5f, flameLength * 1.15f, primary, accent)
+
+            // Serpentine S-curve hull — the snake that strikes
+            val body = Path().apply {
+                moveTo(0f, -62f)
+                quadraticBezierTo(10f, -40f, -4f, -18f)
+                quadraticBezierTo(-16f, 2f, 8f, 14f)
+                quadraticBezierTo(20f, 24f, 0f, 34f)
+                quadraticBezierTo(-18f, 26f, -12f, 8f)
+                quadraticBezierTo(-6f, -8f, -8f, -24f)
+                quadraticBezierTo(-10f, -40f, 0f, -62f)
+                close()
+            }
+            drawPath(body, primary.copy(alpha = 0.28f), style = Stroke(12f))
+            drawPath(
+                body,
+                Brush.verticalGradient(listOf(Color(0xFF123B2A), Color(0xFF07140D), Color(0xFF0E2A1E)))
+            )
+            drawPath(body, primary, style = Stroke(3.2f))
+
+            // Scythe strike wings
+            for (side in listOf(-1f, 1f)) {
+                val scythe = Path().apply {
+                    moveTo(side * 6f, -20f)
+                    quadraticBezierTo(side * 30f, -14f, side * 44f, 12f)
+                    quadraticBezierTo(side * 28f, 8f, side * 12f, 14f)
+                    close()
+                }
+                drawPath(scythe, accent.copy(alpha = 0.32f), style = Stroke(7f))
+                drawPath(scythe, Color(0xFF0D2B22))
+                drawPath(scythe, accent, style = Stroke(2.4f))
+            }
+
+            // Fanged nose spikes
+            drawLine(Color.White, Offset(-4f, -44f), Offset(-9f, -62f), 3f, StrokeCap.Round)
+            drawLine(Color.White, Offset(4f, -44f), Offset(9f, -62f), 3f, StrokeCap.Round)
+            drawCircle(Color.White, 4f, Offset(0f, -58f))
+            drawCircle(accent.copy(alpha = 0.7f), 8f, Offset(0f, -58f))
+            drawCanopy(0f, -18f, 6f, 14f, accent)
         }
 
         ShipId.AEGIS -> {
@@ -330,6 +377,80 @@ fun DrawScope.drawShipModel(
             // Nose spark
             drawCircle(Color.White, 4.5f, Offset(0f, -54f))
             drawCanopy(0f, -12f, 7.5f, 17f, primary)
+        }
+
+        ShipId.TITAN -> {
+            // Quad heavy cruiser exhausts
+            drawEngineNozzle(-24f, 32f, 9f, accent)
+            drawEngineNozzle(-8f, 34f, 7f, accent)
+            drawEngineNozzle(8f, 34f, 7f, accent)
+            drawEngineNozzle(24f, 32f, 9f, accent)
+            drawPlasmaThruster(-24f, 34f, 11f, flameLength * 0.95f, primary, accent)
+            drawPlasmaThruster(24f, 34f, 11f, flameLength * 0.95f, primary, accent)
+
+            // Massive angular dreadnought hull
+            val hull = Path().apply {
+                moveTo(0f, -50f)
+                lineTo(18f, -38f)
+                lineTo(30f, -6f)
+                lineTo(58f, 8f)
+                lineTo(56f, 34f)
+                lineTo(30f, 28f)
+                lineTo(22f, 40f)
+                lineTo(0f, 34f)
+                lineTo(-22f, 40f)
+                lineTo(-30f, 28f)
+                lineTo(-56f, 34f)
+                lineTo(-58f, 8f)
+                lineTo(-30f, -6f)
+                lineTo(-18f, -38f)
+                close()
+            }
+            drawPath(hull, primary.copy(alpha = 0.28f), style = Stroke(16f))
+            drawPath(
+                hull,
+                Brush.linearGradient(
+                    listOf(Color(0xFF4A2408), Color(0xFF1A0C04), Color(0xFF331906)),
+                    start = Offset(-52f, -44f),
+                    end = Offset(52f, 38f)
+                )
+            )
+            drawPath(hull, primary, style = Stroke(4.6f))
+
+            // Layered armor plates
+            val plateMid = Path().apply {
+                moveTo(0f, -36f)
+                lineTo(14f, -26f)
+                lineTo(22f, 12f)
+                lineTo(0f, 24f)
+                lineTo(-22f, 12f)
+                lineTo(-14f, -26f)
+                close()
+            }
+            drawPath(plateMid, Brush.verticalGradient(listOf(Color(0xFF6B3010), Color(0xFF261105))))
+            drawPath(plateMid, accent.copy(alpha = 0.55f), style = Stroke(2.2f))
+
+            // Twin heavy cannon barrels on the wings
+            for (side in listOf(-1f, 1f)) {
+                drawRect(
+                    color = Color(0xFF2E1809),
+                    topLeft = Offset(side * 44f - 6f, -18f),
+                    size = Size(12f, 30f)
+                )
+                drawLine(accent, Offset(side * 44f, -20f), Offset(side * 44f, -2f), 4f, StrokeCap.Round)
+                drawCircle(Color.White, 3f, Offset(side * 44f, -20f))
+            }
+
+            // Reactor furnace core — the heart of the Titan
+            val furnacePulse = 0.7f + 0.3f * abs(sin(flameLength))
+            drawCircle(Color(0xFF160A02), 13f, Offset(0f, -2f))
+            drawCircle(primary.copy(alpha = 0.85f * furnacePulse), 8f, Offset(0f, -2f))
+            drawCircle(Color.White, 4f, Offset(0f, -2f))
+            // Hull heat seams
+            drawLine(accent.copy(alpha = 0.9f), Offset(-28f, 0f), Offset(-14f, 10f), 3.4f, StrokeCap.Round)
+            drawLine(accent.copy(alpha = 0.9f), Offset(28f, 0f), Offset(14f, 10f), 3.4f, StrokeCap.Round)
+            drawCircle(Color.White, 4.5f, Offset(0f, -46f))
+            drawCanopy(0f, -18f, 9f, 14f, accent)
         }
     }
 }
