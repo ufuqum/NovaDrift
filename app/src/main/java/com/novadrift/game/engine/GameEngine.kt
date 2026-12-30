@@ -60,6 +60,8 @@ class GameEngine(
     val stars = ArrayList<Star>(90)
     val nebulas = ArrayList<NebulaCloud>(8)
     val speedLines = ArrayList<SpeedLine>(22)
+    val comets = ArrayList<Comet>(6)
+    val debris = ArrayList<Debris>(96)
     val bullets = ArrayList<Bullet>(180)
     val missiles = ArrayList<HomingMissile>(24)
     val laserBeams = ArrayList<LaserBeam>(12)
@@ -271,6 +273,8 @@ class GameEngine(
         powerUps.clear()
         particles.clear()
         shockwaves.clear()
+        debris.clear()
+        comets.clear()
         floatingTexts.clear()
         bannerText = null
         bannerSubtext = null
@@ -568,6 +572,7 @@ class GameEngine(
         }
 
         if (player.invulnerableTimer > 0f) player.invulnerableTimer = max(0f, player.invulnerableTimer - dt)
+        if (player.muzzleFlashTimer > 0f) player.muzzleFlashTimer = max(0f, player.muzzleFlashTimer - dt)
         if (player.tripleShotTimer > 0f) player.tripleShotTimer = max(0f, player.tripleShotTimer - dt)
         if (player.rapidFireTimer > 0f) player.rapidFireTimer = max(0f, player.rapidFireTimer - dt)
         if (player.scoreBoostTimer > 0f) player.scoreBoostTimer = max(0f, player.scoreBoostTimer - dt)
@@ -669,6 +674,7 @@ class GameEngine(
                 bullets.add(Bullet(player.x + 13f, muzzleY + 6f, 0f, bulletSpeed, radius, dmg, true, mainColor))
             }
         }
+        player.muzzleFlashTimer = 0.07f
         emit(GameEvent.LASER_SHOT)
     }
 
@@ -1548,7 +1554,7 @@ class GameEngine(
                 val e = enemies[i]
                 if (e.id == b.lastHitId) continue // already damaged this enemy; keep flying
                 if (hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
-                    spawnBurst(b.x, b.y, b.colorArgb, 3, 180f)
+                    spawnBurst(b.x, b.y, b.colorArgb, 5, 260f)
                     damageEnemy(e, b.damage, isEmp = false)
                     if (b.pierce > 0) {
                         // Railgun bolts punch through — keep flying with one less pierce charge.
@@ -1715,6 +1721,7 @@ class GameEngine(
             ambientFlash = 0.55f
             spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_MAGENTA, 56, 560f)
             spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_AMBER, 38, 460f)
+            spawnDebris(enemy.x, enemy.y, GameConstants.COLOR_MAGENTA, 26, 30f)
             shockwaves.add(Shockwave(enemy.x, enemy.y, 40f, 540f, 0.7f, 0.7f, GameConstants.COLOR_MAGENTA, 20f))
             addFloatingText(enemy.x, enemy.y, "+$earned", GameConstants.COLOR_AMBER, 1.6f)
             emit(GameEvent.BOSS_EXPLODE)
@@ -1727,6 +1734,7 @@ class GameEngine(
             shakeIntensity = max(shakeIntensity, 24f)
             hitstopTimer = 0.05f
             spawnBurst(enemy.x, enemy.y, GameConstants.COLOR_VIOLET, 34, 420f)
+            spawnDebris(enemy.x, enemy.y, GameConstants.COLOR_VIOLET, 14, 22f)
             shockwaves.add(Shockwave(enemy.x, enemy.y, 32f, 340f, 0.45f, 0.45f, GameConstants.COLOR_VIOLET, 12f))
             addFloatingText(enemy.x, enemy.y, "+$earned", GameConstants.COLOR_VIOLET, 1.35f)
             emit(GameEvent.ENEMY_EXPLODE)
@@ -1736,6 +1744,9 @@ class GameEngine(
         } else {
             val burstCount = if (enemy.type == EnemyType.TANK || enemy.type == EnemyType.SNIPER) 24 else 14
             spawnBurst(enemy.x, enemy.y, color, burstCount, if (enemy.type == EnemyType.TANK) 390f else 290f)
+            val heavyShip = enemy.type == EnemyType.TANK || enemy.type == EnemyType.SNIPER ||
+                enemy.type == EnemyType.MINELAYER || enemy.type == EnemyType.BOMBER || enemy.type == EnemyType.SHIELDER
+            spawnDebris(enemy.x, enemy.y, color, if (heavyShip) 10 else 6, enemy.radius * 0.34f)
             shockwaves.add(
                 Shockwave(enemy.x, enemy.y, enemy.radius * 0.4f, enemy.radius * 2.4f, 0.28f, 0.28f, color, 6f)
             )
@@ -1944,6 +1955,30 @@ class GameEngine(
         }
     }
 
+    /** Flings glowing hull shards from a destroyed ship — pure visual juice (atmosRng only). */
+    private fun spawnDebris(x: Float, y: Float, colorArgb: Long, count: Int, sizeBase: Float) {
+        if (debris.size > 90) return
+        repeat(count) {
+            val ang = atmosRng.nextFloat() * (PI.toFloat() * 2f)
+            val spd = 130f + atmosRng.nextFloat() * 340f
+            val life = 0.55f + atmosRng.nextFloat() * 0.6f
+            debris.add(
+                Debris(
+                    x = x,
+                    y = y,
+                    vx = cos(ang) * spd,
+                    vy = sin(ang) * spd - 50f,
+                    rotation = atmosRng.nextFloat() * 360f,
+                    rotationSpeed = (atmosRng.nextFloat() - 0.5f) * 760f,
+                    size = sizeBase * (0.55f + atmosRng.nextFloat() * 0.75f),
+                    colorArgb = if (atmosRng.nextFloat() < 0.35f) GameConstants.COLOR_WHITE else colorArgb,
+                    life = life,
+                    maxLife = life
+                )
+            )
+        }
+    }
+
     private fun addFloatingText(x: Float, y: Float, text: String, color: Long, scale: Float) {
         if (floatingTexts.size > 22) floatingTexts.removeAt(0)
         floatingTexts.add(
@@ -2022,6 +2057,32 @@ class GameEngine(
                 sl.x = atmosRng.nextFloat() * GameConstants.WORLD_W
             }
         }
+
+        // Occasional background comets streaking across the star field
+        if (comets.size < 3 && atmosRng.nextFloat() < 0.005f) {
+            val fromLeft = atmosRng.nextBoolean()
+            val dir = if (fromLeft) 1f else -1f
+            val life = 1.6f + atmosRng.nextFloat() * 1.4f
+            comets.add(
+                Comet(
+                    x = if (fromLeft) -70f else GameConstants.WORLD_W + 70f,
+                    y = atmosRng.nextFloat() * worldH * 0.55f,
+                    vx = dir * (430f + atmosRng.nextFloat() * 280f),
+                    vy = 150f + atmosRng.nextFloat() * 170f,
+                    life = life,
+                    maxLife = life,
+                    colorArgb = GameConstants.COLOR_WHITE
+                )
+            )
+        }
+        val cometIt = comets.iterator()
+        while (cometIt.hasNext()) {
+            val c = cometIt.next()
+            c.x += c.vx * dt
+            c.y += c.vy * dt
+            c.life -= dt
+            if (c.life <= 0f) cometIt.remove()
+        }
     }
 
     private fun updateParticles(dt: Float) {
@@ -2035,6 +2096,21 @@ class GameEngine(
             p.vy *= damping
             p.life -= dt
             if (p.life <= 0f) it.remove()
+        }
+
+        // Spinning hull debris slows down and sinks, fading out
+        val dIt = debris.iterator()
+        while (dIt.hasNext()) {
+            val d = dIt.next()
+            d.x += d.vx * dt
+            d.y += d.vy * dt
+            val damping = Math.pow(d.drag.toDouble(), (dt * 60f).toDouble()).toFloat()
+            d.vx *= damping
+            d.vy *= damping
+            d.vy += 65f * dt
+            d.rotation += d.rotationSpeed * dt
+            d.life -= dt
+            if (d.life <= 0f) dIt.remove()
         }
     }
 
