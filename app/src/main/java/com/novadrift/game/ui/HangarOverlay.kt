@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.novadrift.game.engine.PlayerLoadout
 import com.novadrift.game.engine.ShipId
 import com.novadrift.game.engine.UpgradeType
+import com.novadrift.game.engine.WeaponId
 
 @Composable
 fun HangarOverlay(
@@ -44,6 +45,9 @@ fun HangarOverlay(
     isShipUnlocked: (ShipId) -> Boolean,
     onSelectShip: (ShipId) -> Unit,
     onBuyShip: (ShipId) -> Unit,
+    isWeaponUnlocked: (WeaponId) -> Boolean,
+    onSelectWeapon: (WeaponId) -> Unit,
+    onBuyWeapon: (WeaponId) -> Unit,
     onUpgrade: (UpgradeType) -> Unit,
     onClose: () -> Unit,
     onPlay: () -> Unit
@@ -161,6 +165,28 @@ fun HangarOverlay(
                             ShipStatRow("HASAR", (activeShip.baseDamageMult * 3.5f).toInt().coerceIn(1, 5), 5, NeonColors.Magenta)
                             Spacer(Modifier.height(4.dp))
                             ShipStatRow("HIZ", (activeShip.baseSpeedMult * 3.6f).toInt().coerceIn(1, 5), 5, NeonColors.Cyan)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val wpn = loadout.weapon
+                                Canvas(modifier = Modifier.size(22.dp)) {
+                                    withTransform({
+                                        translate(size.width / 2f, size.height / 2f)
+                                        scale(0.55f, 0.55f, Offset.Zero)
+                                    }) {
+                                        drawWeaponIcon(wpn, Color(wpn.colorArgb))
+                                    }
+                                }
+                                Text(
+                                    text = wpn.displayName,
+                                    color = Color(wpn.colorArgb),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
                         }
                     }
                 }
@@ -174,15 +200,116 @@ fun HangarOverlay(
                     letterSpacing = 2.5.sp
                 )
 
+                // Fleet grid auto-flows into rows of 3 as the roster grows
+                ShipId.entries.chunked(3).forEach { rowShips ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowShips.forEach { ship ->
+                            val unlocked = isShipUnlocked(ship)
+                            val selected = loadout.ship == ship
+                            val primary = Color(ship.primaryColorArgb)
+                            val canBuy = credits >= ship.unlockCost
+                            val shape = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp, topEnd = 3.dp, bottomStart = 3.dp)
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(shape)
+                                    .background(
+                                        if (selected) primary.copy(alpha = 0.16f) else Color(0xBB0A0F26)
+                                    )
+                                    .border(
+                                        width = if (selected) 1.8.dp else 1.dp,
+                                        color = if (selected) primary else Color(0x38FFFFFF),
+                                        shape = shape
+                                    )
+                                    .clickable {
+                                        if (unlocked) onSelectShip(ship)
+                                        else if (canBuy) onBuyShip(ship)
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Canvas(modifier = Modifier.size(56.dp)) {
+                                    withTransform({
+                                        translate(size.width / 2f, size.height / 2f)
+                                        scale(0.48f, 0.48f, Offset.Zero)
+                                    }) {
+                                        drawShipModel(ship, flameLength = 22f)
+                                    }
+                                }
+                                Text(
+                                    text = ship.displayName,
+                                    color = primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            when {
+                                                selected -> primary.copy(alpha = 0.28f)
+                                                unlocked -> Color(0x28FFFFFF)
+                                                canBuy -> NeonColors.Amber.copy(alpha = 0.25f)
+                                                else -> Color(0x1EFFFFFF)
+                                            }
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            selected -> "SEÇİLİ"
+                                            unlocked -> "SEÇ"
+                                            else -> "◆ ${ship.unlockCost}"
+                                        },
+                                        color = when {
+                                            selected -> NeonColors.White
+                                            unlocked -> NeonColors.White.copy(alpha = 0.85f)
+                                            canBuy -> NeonColors.Amber
+                                            else -> NeonColors.SlateLight
+                                        },
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "SİLAH CEPHANELİĞİ",
+                    color = NeonColors.Teal.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 2.5.sp
+                )
+
+                Text(
+                    text = "Kalıcı ana silah — her koşuda seninle (koşu içi güçlendirmelerden farklı)",
+                    color = NeonColors.SlateDim,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ShipId.entries.forEach { ship ->
-                        val unlocked = isShipUnlocked(ship)
-                        val selected = loadout.ship == ship
-                        val primary = Color(ship.primaryColorArgb)
-                        val canBuy = credits >= ship.unlockCost
+                    WeaponId.entries.forEach { weapon ->
+                        val unlocked = isWeaponUnlocked(weapon)
+                        val selected = loadout.weapon == weapon
+                        val primary = Color(weapon.colorArgb)
+                        val canBuy = credits >= weapon.unlockCost
                         val shape = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp, topEnd = 3.dp, bottomStart = 3.dp)
 
                         Column(
@@ -198,8 +325,8 @@ fun HangarOverlay(
                                     shape = shape
                                 )
                                 .clickable {
-                                    if (unlocked) onSelectShip(ship)
-                                    else if (canBuy) onBuyShip(ship)
+                                    if (unlocked) onSelectWeapon(weapon)
+                                    else if (canBuy) onBuyWeapon(weapon)
                                 }
                                 .padding(vertical = 10.dp, horizontal = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -207,17 +334,24 @@ fun HangarOverlay(
                             Canvas(modifier = Modifier.size(56.dp)) {
                                 withTransform({
                                     translate(size.width / 2f, size.height / 2f)
-                                    scale(0.48f, 0.48f, Offset.Zero)
+                                    scale(1.05f, 1.05f, Offset.Zero)
                                 }) {
-                                    drawShipModel(ship, flameLength = 22f)
+                                    drawWeaponIcon(weapon, primary)
                                 }
                             }
                             Text(
-                                text = ship.displayName,
+                                text = weapon.displayName,
                                 color = primary,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = weapon.tag,
+                                color = NeonColors.SlateLight.copy(alpha = 0.85f),
+                                fontSize = 8.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 2.dp)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
@@ -235,9 +369,9 @@ fun HangarOverlay(
                             ) {
                                 Text(
                                     text = when {
-                                        selected -> "SEÇİLİ"
-                                        unlocked -> "SEÇ"
-                                        else -> "◆ ${ship.unlockCost}"
+                                        selected -> "AKTİF"
+                                        unlocked -> "KUŞAN"
+                                        else -> "◆ ${weapon.unlockCost}"
                                     },
                                     color = when {
                                         selected -> NeonColors.White

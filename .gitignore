@@ -1,13 +1,18 @@
+# Built artifacts
+build/
+app/build/
+
+# Local configuration
+local.properties
+
+# IDE
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea
+.kotlin/
+
+# OS
 .DS_Store
-/build
-/app/build
-/captures
-.externalNativeBuild
-.cxx
-*.apk
-*.aab
+
+# Release signing — never commit
+keystore.properties
 *.keystore

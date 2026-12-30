@@ -54,6 +54,7 @@ class SoundEngine(context: Context) {
             loadSound(sfxDir, GameEvent.WAVE_START, synthWaveStart())
             loadSound(sfxDir, GameEvent.BOSS_ALERT, synthBossAlert())
             loadSound(sfxDir, GameEvent.GAME_OVER, synthGameOver())
+            loadSound(sfxDir, GameEvent.ACHIEVEMENT_UNLOCKED, synthAchievement())
         }
     }
 
@@ -77,6 +78,7 @@ class SoundEngine(context: Context) {
             GameEvent.BOSS_EXPLODE -> 0.92f
             GameEvent.EMP_BLAST -> 0.85f
             GameEvent.OVERDRIVE_START -> 0.80f
+            GameEvent.ACHIEVEMENT_UNLOCKED -> 0.85f
             else -> 0.58f
         }
         val pitch = if (event == GameEvent.CREDIT_PICKUP) 0.95f + Random.nextFloat() * 0.2f else 1.0f
@@ -90,7 +92,7 @@ class SoundEngine(context: Context) {
     private fun loadSound(dir: File, event: GameEvent, pcm: ShortArray) {
         val file = File(dir, "${event.name.lowercase()}.wav")
         writeWav(file, pcm)
-        soundIds[event] = soundPool.load(file.absolutePath, 1)
+        soundIds[event] = soundPool.load(file.absolutePath(), 1)
     }
 
     private fun writeWav(file: File, pcm: ShortArray) {
@@ -337,6 +339,25 @@ class SoundEngine(context: Context) {
             val idx = (t * notes.size).toInt().coerceIn(0, notes.lastIndex)
             phase += 2.0 * PI * notes[idx] / sampleRate
             out[i] = ((sin(phase) * 0.8 + sin(phase * 0.5) * 0.2) * exp(-t * 1.8) * 22000.0)
+                .toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    /** Bright ascending fanfare with shimmer for achievement unlocks. */
+    private fun synthAchievement(): ShortArray {
+        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 1318.51)
+        val count = (sampleRate * 0.64f).toInt()
+        val out = ShortArray(count)
+        var phase = 0.0
+        var shimmer = 0.0
+        for (i in 0 until count) {
+            val t = i.toFloat() / count
+            val idx = (t * notes.size).toInt().coerceIn(0, notes.lastIndex)
+            phase += 2.0 * PI * notes[idx] / sampleRate
+            shimmer += 2.0 * PI * (notes[idx] * 2.0) / sampleRate
+            val env = if (t < 0.12f) (t / 0.12f).toDouble() else (1.0 - t) * 0.9 + 0.1
+            out[i] = ((sin(phase) * 0.68 + sin(shimmer) * 0.24) * env * 26000.0)
                 .toInt().coerceIn(-32767, 32767).toShort()
         }
         return out

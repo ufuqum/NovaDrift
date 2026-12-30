@@ -18,6 +18,7 @@ object NeonColors {
     val Amber = Color(0xFFFACC15)
     val Orange = Color(0xFFFF7A18)
     val Emerald = Color(0xFF22C55E)
+    val Teal = Color(0xFF14B8A6)
     val Red = Color(0xFFFF3864)
     val SlateLight = Color(0xFFA5B4D4)
     val SlateDim = Color(0xFF475569)

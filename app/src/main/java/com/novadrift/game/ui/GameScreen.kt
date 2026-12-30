@@ -69,6 +69,11 @@ import androidx.compose.ui.unit.sp
 import com.novadrift.game.audio.MusicEngine
 import com.novadrift.game.audio.SoundEngine
 import com.novadrift.game.data.GamePreferences
+import com.novadrift.game.engine.AchievementContext
+import com.novadrift.game.engine.AchievementId
+import com.novadrift.game.engine.Achievements
+import com.novadrift.game.engine.DailyChallenge
+import com.novadrift.game.engine.DailyModifiers
 import com.novadrift.game.engine.GameConstants
 import com.novadrift.game.engine.GameEngine
 import com.novadrift.game.engine.GameEvent
@@ -76,6 +81,7 @@ import com.novadrift.game.engine.GameMode
 import com.novadrift.game.engine.GamePhase
 import com.novadrift.game.engine.HudSnapshot
 import com.novadrift.game.engine.ShipId
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -100,6 +106,23 @@ fun GameScreen(
     var viewportSize by remember { mutableStateOf(IntSize(1080, 1920)) }
     var runCreditsBanked by remember { mutableStateOf(false) }
 
+    // Daily challenge & career/achievement state
+    val todayEpochDay = remember { java.time.LocalDate.now().toEpochDay() }
+    val dailyModifiers = remember(todayEpochDay) { DailyChallenge.forEpochDay(todayEpochDay) }
+    var dailyBest by remember(todayEpochDay) { mutableIntStateOf(prefs.dailyBest(todayEpochDay)) }
+    var showCareer by remember { mutableStateOf(false) }
+    var careerStats by remember { mutableStateOf(loadCareerStats(prefs)) }
+    var achievementToast by remember { mutableStateOf<AchievementId?>(null) }
+    var lastShownToast by remember { mutableStateOf<AchievementId?>(null) }
+
+    LaunchedEffect(achievementToast) {
+        if (achievementToast != null) {
+            lastShownToast = achievementToast
+            delay(2400L)
+            achievementToast = null
+        }
+    }
+
     LaunchedEffect(soundEnabled) { soundEngine.enabled = soundEnabled }
     LaunchedEffect(musicEnabled) { musicEngine.enabled = musicEnabled }
     LaunchedEffect(loadout) { engine.applyLoadout(loadout) }
@@ -115,7 +138,54 @@ fun GameScreen(
     fun launchGame() {
         runCreditsBanked = false
         prefs.selectedMode = selectedMode
-        engine.startNewGame(selectedMode, loadout)
+        if (selectedMode == GameMode.DAILY) {
+            engine.startNewGame(
+                selectedMode,
+                loadout,
+                seed = todayEpochDay,
+                dailyModifiers = DailyChallenge.forEpochDay(todayEpochDay)
+            )
+        } else {
+            engine.startNewGame(selectedMode, loadout)
+        }
+    }
+
+    fun evaluateAchievements() {
+        val runActive = engine.phase == GamePhase.PLAYING
+        val ctx = AchievementContext(
+            runActive = runActive,
+            wave = engine.wave,
+            score = engine.score,
+            maxCombo = engine.maxCombo,
+            runSeconds = engine.runTime,
+            destroyedCount = engine.destroyedCount,
+            bossKillsThisRun = engine.bossKillsThisRun,
+            careerBossKills = prefs.careerBossKills,
+            careerCreditsEarned = prefs.careerCreditsEarned + if (runActive) engine.creditsEarnedRun else 0,
+            unlockedShips = ShipId.entries.count { prefs.isShipUnlocked(it) },
+            totalShips = ShipId.entries.size
+        )
+        val newly = Achievements.evaluate(ctx, prefs.unlockedAchievements())
+        if (newly.isNotEmpty()) {
+            newly.forEach { prefs.unlockAchievement(it) }
+            careerStats = loadCareerStats(prefs)
+            soundEngine.play(GameEvent.ACHIEVEMENT_UNLOCKED)
+            achievementToast = newly.last()
+        }
+    }
+
+    fun bankCareerStats() {
+        prefs.careerKills += engine.destroyedCount
+        prefs.careerBossKills += engine.bossKillsThisRun
+        prefs.careerRuns += 1
+        prefs.careerPlaySeconds += engine.runTime.toLong()
+        prefs.careerCreditsEarned += engine.creditsEarnedRun
+        prefs.bestCombo = engine.maxCombo
+        if (engine.mode == GameMode.DAILY) {
+            prefs.setDailyBest(todayEpochDay, engine.score)
+            dailyBest = prefs.dailyBest(todayEpochDay)
+        }
+        careerStats = loadCareerStats(prefs)
     }
 
     DisposableEffect(Unit) {
@@ -128,6 +198,7 @@ fun GameScreen(
 
     LaunchedEffect(Unit) {
         var lastNanos = 0L
+        var frameCounter = 0
         while (true) {
             withFrameNanos { frameNanos ->
                 val dt = if (lastNanos == 0L) 1f / 60f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
@@ -148,11 +219,19 @@ fun GameScreen(
                             bankRunCreditsIfNeeded()
                             prefs.highScore = engine.highScore
                             prefs.bestWave = engine.bestWave
+                            bankCareerStats()
+                            evaluateAchievements()
                         } else if (ev == GameEvent.BOSS_EXPLODE || ev == GameEvent.WAVE_START) {
                             prefs.highScore = engine.highScore
                             prefs.bestWave = engine.bestWave
                         }
                     }
+                }
+
+                // Live achievement checks twice a second while flying.
+                frameCounter++
+                if (engine.phase == GamePhase.PLAYING && frameCounter % 30 == 0) {
+                    evaluateAchievements()
                 }
 
                 frameTick = frameNanos
@@ -237,13 +316,15 @@ fun GameScreen(
         }
 
         // Main Menu
-        AnimatedVisibility(visible = hud.phase == GamePhase.MENU, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = hud.phase == GamePhase.MENU && !showCareer, enter = fadeIn(), exit = fadeOut()) {
             MenuOverlay(
                 highScore = hud.highScore,
                 bestWave = hud.bestWave,
                 credits = credits,
                 selectedMode = selectedMode,
                 selectedShip = loadout.ship,
+                dailyModifiers = if (selectedMode == GameMode.DAILY) dailyModifiers else null,
+                dailyBest = dailyBest,
                 musicEnabled = musicEnabled,
                 soundEnabled = soundEnabled,
                 vibrationEnabled = vibrationEnabled,
@@ -255,6 +336,10 @@ fun GameScreen(
                 onOpenHangar = {
                     credits = prefs.credits
                     engine.openHangar()
+                },
+                onOpenCareer = {
+                    careerStats = loadCareerStats(prefs)
+                    showCareer = true
                 },
                 onToggleMusic = {
                     musicEnabled = !musicEnabled
@@ -287,6 +372,22 @@ fun GameScreen(
                         prefs.credits -= ship.unlockCost
                         prefs.unlockShip(ship)
                         prefs.selectedShip = ship
+                        credits = prefs.credits
+                        loadout = prefs.loadLoadout()
+                        soundEngine.play(GameEvent.POWER_UP)
+                    }
+                },
+                isWeaponUnlocked = { prefs.isWeaponUnlocked(it) },
+                onSelectWeapon = { weapon ->
+                    prefs.selectedWeapon = weapon
+                    loadout = prefs.loadLoadout()
+                    soundEngine.play(GameEvent.CREDIT_PICKUP)
+                },
+                onBuyWeapon = { weapon ->
+                    if (credits >= weapon.unlockCost) {
+                        prefs.credits -= weapon.unlockCost
+                        prefs.unlockWeapon(weapon)
+                        prefs.selectedWeapon = weapon
                         credits = prefs.credits
                         loadout = prefs.loadLoadout()
                         soundEngine.play(GameEvent.POWER_UP)
@@ -343,12 +444,30 @@ fun GameScreen(
             GameOverOverlay(
                 hud = hud,
                 totalCredits = credits,
+                dailyBestText = if (hud.mode == GameMode.DAILY) "GÜNLÜK REKOR: $dailyBest" else null,
                 onRetry = { launchGame() },
                 onHangar = {
                     credits = prefs.credits
                     engine.openHangar()
                 },
                 onMenu = { engine.returnToMenu() }
+            )
+        }
+
+        // Achievement unlock toast (mid-run or at game over)
+        AnimatedVisibility(
+            visible = achievementToast != null,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            lastShownToast?.let { AchievementToast(it) }
+        }
+
+        // Career & achievements screen
+        if (showCareer) {
+            CareerOverlay(
+                stats = careerStats,
+                onClose = { showCareer = false }
             )
         }
     }
@@ -426,7 +545,11 @@ private fun GameHud(
                             horizontalAlignment = Alignment.End
                         ) {
                             Text(
-                                text = if (hud.mode == GameMode.BOSS_RUSH) "BOSS #${hud.wave}" else "D${hud.wave} • ${hud.sectorName}",
+                                text = when (hud.mode) {
+                                    GameMode.BOSS_RUSH -> "BOSS #${hud.wave}"
+                                    GameMode.TIME_ATTACK -> "⏱ D${hud.wave}"
+                                    else -> "D${hud.wave} • ${hud.sectorName}"
+                                },
                                 color = NeonColors.Magenta,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
@@ -502,6 +625,36 @@ private fun GameHud(
                     }
                 }
             }
+
+            if (hud.timeRemaining != null) {
+                Spacer(Modifier.height(10.dp))
+                val urgent = hud.timeRemaining < 20f
+                val timeColor = if (urgent) NeonColors.Red else NeonColors.Teal
+                SciFiPanel(accent = timeColor, cutSize = 10.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        GlowText(
+                            text = "⏱ KALAN SÜRE",
+                            color = timeColor,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.6.sp,
+                            blurRadius = 10f
+                        )
+                        Text(
+                            text = "%d:%02d".format(hud.timeRemaining.toInt() / 60, hud.timeRemaining.toInt() % 60),
+                            color = if (urgent) timeColor else NeonColors.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
         }
 
         // Bottom active power-up timers
@@ -513,6 +666,7 @@ private fun GameHud(
             if (hud.overdriveActive) PowerUpBar("SLOW-MO OVERDRIVE", hud.overdriveProgress, NeonColors.Amber)
             if (hud.tripleShotProgress > 0f) PowerUpBar("ÜÇLÜ ATEŞ", hud.tripleShotProgress, NeonColors.Cyan)
             if (hud.rapidFireProgress > 0f) PowerUpBar("HIZLI ATEŞ", hud.rapidFireProgress, NeonColors.Magenta)
+            if (hud.scoreBoostProgress > 0f) PowerUpBar("ÇİFT PUAN x2", hud.scoreBoostProgress, NeonColors.White)
         }
 
         val odReady = hud.overdriveCharge >= GameConstants.OVERDRIVE_MAX && !hud.overdriveActive
@@ -596,12 +750,15 @@ private fun MenuOverlay(
     credits: Int,
     selectedMode: GameMode,
     selectedShip: ShipId,
+    dailyModifiers: DailyModifiers?,
+    dailyBest: Int,
     musicEnabled: Boolean,
     soundEnabled: Boolean,
     vibrationEnabled: Boolean,
     onSelectMode: (GameMode) -> Unit,
     onPlay: () -> Unit,
     onOpenHangar: () -> Unit,
+    onOpenCareer: () -> Unit,
     onToggleMusic: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleVibration: () -> Unit
@@ -644,7 +801,7 @@ private fun MenuOverlay(
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "v3.0 • ARCADE",
+                        text = "v3.1 • ARCADE",
                         color = NeonColors.Cyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
@@ -749,43 +906,72 @@ private fun MenuOverlay(
                         modifier = Modifier.padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GameMode.entries.forEach { m ->
-                                val active = m == selectedMode
-                                val col = when (m) {
-                                    GameMode.SECTOR -> NeonColors.Cyan
-                                    GameMode.ENDLESS -> NeonColors.Violet
-                                    GameMode.BOSS_RUSH -> NeonColors.Red
-                                }
-                                val tabShape = CutCornerShape(6.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(tabShape)
-                                        .background(if (active) col.copy(alpha = 0.26f) else Color(0x550A0E24))
-                                        .border(if (active) 1.5.dp else 0.8.dp, if (active) col else Color(0x33FFFFFF), tabShape)
-                                        .clickable { onSelectMode(m) }
-                                        .padding(vertical = 9.dp, horizontal = 4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = m.label,
-                                        color = if (active) NeonColors.White else NeonColors.SlateLight,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = FontFamily.Monospace,
-                                        textAlign = TextAlign.Center
-                                    )
+                        // Two-row mode grid (2 + 3) keeps Turkish labels on one line
+                        for (modeRow in listOf(GameMode.entries.take(2), GameMode.entries.drop(2))) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                modeRow.forEach { m ->
+                                    val active = m == selectedMode
+                                    val col = when (m) {
+                                        GameMode.SECTOR -> NeonColors.Cyan
+                                        GameMode.ENDLESS -> NeonColors.Violet
+                                        GameMode.BOSS_RUSH -> NeonColors.Red
+                                        GameMode.TIME_ATTACK -> NeonColors.Teal
+                                        GameMode.DAILY -> NeonColors.Emerald
+                                    }
+                                    val tabShape = CutCornerShape(6.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(tabShape)
+                                            .background(if (active) col.copy(alpha = 0.26f) else Color(0x550A0E24))
+                                            .border(if (active) 1.5.dp else 0.8.dp, if (active) col else Color(0x33FFFFFF), tabShape)
+                                            .clickable { onSelectMode(m) }
+                                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = m.label,
+                                            color = if (active) NeonColors.White else NeonColors.SlateLight,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = FontFamily.Monospace,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
                         }
-                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = selectedMode.desc,
                             color = NeonColors.SlateLight,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
                         )
+                        if (selectedMode == GameMode.DAILY && dailyModifiers != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = dailyModifiers.labels.joinToString(" • "),
+                                color = NeonColors.Emerald,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "BUGÜNÜN REKORU: $dailyBest",
+                                color = NeonColors.Amber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Box(
                             modifier = Modifier
@@ -810,12 +996,20 @@ private fun MenuOverlay(
                     onClick = onPlay
                 )
 
-                SciFiSecondaryButton(
-                    label = "HANGAR & YÜKSELTMELER",
-                    accent = NeonColors.Amber,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onOpenHangar
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SciFiSecondaryButton(
+                        label = "HANGAR",
+                        accent = NeonColors.Amber,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenHangar
+                    )
+                    SciFiSecondaryButton(
+                        label = "KARİYER",
+                        accent = NeonColors.Violet,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenCareer
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SciFiTogglePill("MÜZİK", musicEnabled, onToggleMusic)
@@ -870,6 +1064,7 @@ private fun PauseOverlay(
 private fun GameOverOverlay(
     hud: HudSnapshot,
     totalCredits: Int,
+    dailyBestText: String?,
     onRetry: () -> Unit,
     onHangar: () -> Unit,
     onMenu: () -> Unit
@@ -906,6 +1101,17 @@ private fun GameOverOverlay(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
+                if (dailyBestText != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "★ $dailyBestText",
+                        color = NeonColors.Emerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.5.sp
+                    )
+                }
 
                 Spacer(Modifier.height(18.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
