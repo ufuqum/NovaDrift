@@ -572,4 +572,130 @@ class GameEngineTest {
         repeat(90) { engine.step(1f / 60f) }
         assertTrue("Debris should decay completely", engine.debris.isEmpty())
     }
+
+    // --- v3.1 expansion: new ships & upgrade systems ---
+
+    @Test
+    fun viperAndTitanLoadoutsApplyStats() {
+        val viper = GameEngine(random = Random(24))
+        viper.startNewGame(GameMode.SECTOR, PlayerLoadout(ship = ShipId.VIPER))
+        assertEquals(3, viper.player.maxLives)
+        assertFalse("VIPER has no starting shield", viper.player.hasShield)
+
+        val titan = GameEngine(random = Random(24))
+        titan.startNewGame(GameMode.SECTOR, PlayerLoadout(ship = ShipId.TITAN))
+        assertEquals(4, titan.player.maxLives)
+        assertFalse("TITAN has no starting shield", titan.player.hasShield)
+    }
+
+    @Test
+    fun criticalSystemAtMaxLevelDoublesSomeHits() {
+        val engine = GameEngine(random = Random(25))
+        engine.startNewGame(
+            GameMode.SECTOR,
+            PlayerLoadout(ship = ShipId.NOVA_X, upgradeLevels = mapOf(UpgradeType.CRITICAL to 5))
+        )
+
+        // Park a huge-hp target in the twin-laser line and hammer it
+        engine.enemies.add(
+            Enemy(
+                id = 720L,
+                type = EnemyType.TANK,
+                x = engine.player.x,
+                y = engine.player.y - 380f,
+                vx = 0f,
+                vy = 0f,
+                baseX = engine.player.x,
+                radius = 60f,
+                hp = 500,
+                maxHp = 500,
+                scoreValue = 200
+            )
+        )
+
+        var sawCritText = false
+        repeat(400) {
+            engine.step(1f / 60f)
+            engine.enemies.removeAll { it.id < 700L } // strip wave spawns
+            engine.bullets.removeAll { !it.fromPlayer }
+            if (engine.floatingTexts.any { it.text.contains("KRİTİK") }) sawCritText = true
+        }
+        val damageDealt = 500 - (engine.enemies.firstOrNull { it.id == 720L }?.hp ?: 500)
+        assertTrue("Twin lasers should have landed many hits", damageDealt >= 30)
+        assertTrue("Critical hits should have landed ($damageDealt damage dealt)", sawCritText)
+    }
+
+    @Test
+    fun regenUpgradeRestoresLostLivesOverTime() {
+        val engine = GameEngine(random = Random(26))
+        engine.startNewGame(GameMode.SECTOR, PlayerLoadout(upgradeLevels = mapOf(UpgradeType.REGEN to 4)))
+        assertEquals(3, engine.player.maxLives)
+        engine.player.lives = 2 // take a hit
+        engine.enemies.clear()
+        engine.bullets.clear()
+
+        // Level 4 regen: interval = 110 - 80 = 30s → 600 steps at dt=0.05
+        repeat(660) {
+            engine.step(0.05f)
+            engine.enemies.clear()
+            engine.bullets.removeAll { !it.fromPlayer }
+        }
+
+        assertEquals("Regen should restore the lost life", 3, engine.player.lives)
+        // At full health the timer holds — no overheal
+        repeat(100) { engine.step(0.05f) }
+        assertEquals("Regen must not overheal", 3, engine.player.lives)
+    }
+
+    @Test
+    fun empReactorUpgradeBoostsEmpDamage() {
+        val plain = GameEngine(random = Random(27))
+        plain.startNewGame(GameMode.BOSS_RUSH)
+        val boosted = GameEngine(random = Random(27))
+        boosted.startNewGame(
+            GameMode.BOSS_RUSH,
+            PlayerLoadout(upgradeLevels = mapOf(UpgradeType.EMP_REACTOR to 4))
+        )
+
+        val plainBoss = plain.enemies.first { it.type == EnemyType.BOSS }
+        val boostedBoss = boosted.enemies.first { it.type == EnemyType.BOSS }
+        val hpBefore = plainBoss.hp
+
+        plain.player.empCharge = GameConstants.EMP_MAX
+        plain.triggerEmp()
+        boosted.player.empCharge = GameConstants.EMP_MAX
+        boosted.triggerEmp()
+
+        val plainDmg = hpBefore - plainBoss.hp
+        val boostedDmg = hpBefore - boostedBoss.hp
+        assertEquals("Reactor should add exactly +20 EMP damage at level 4", plainDmg + 20, boostedDmg)
+    }
+
+    @Test
+    fun creditMasterUpgradeBoostsOrbValues() {
+        val plain = GameEngine(random = Random(28))
+        plain.startNewGame(GameMode.SECTOR)
+        val master = GameEngine(random = Random(28))
+        master.startNewGame(GameMode.SECTOR, PlayerLoadout(upgradeLevels = mapOf(UpgradeType.CREDIT to 5)))
+
+        val enemy = Enemy(
+            id = 730L, type = EnemyType.TANK, x = 200f, y = 400f, vx = 0f, vy = 0f,
+            baseX = 200f, radius = 50f, hp = 1, maxHp = 1, scoreValue = 100, creditValue = 30
+        )
+        plain.enemies.add(enemy.copy())
+        master.enemies.add(enemy.copy())
+
+        // Kill both the same way: EMP blast bypasses crit rolls & shield checks
+        plain.player.empCharge = GameConstants.EMP_MAX
+        plain.triggerEmp()
+        master.player.empCharge = GameConstants.EMP_MAX
+        master.triggerEmp()
+
+        val plainTotal = plain.creditOrbs.sumOf { it.value }
+        val masterTotal = master.creditOrbs.sumOf { it.value }
+        assertTrue(
+            "KREDİ USTASI orbs should be worth more ($masterTotal vs $plainTotal)",
+            masterTotal > plainTotal
+        )
+    }
 }
