@@ -10,6 +10,8 @@ Modern, karanlık neon temalı, dikey (portrait) modda tek elle oynanabilen deri
   - **RAYLI TOP (◆ 520)** — yavaş ama ağır, **düşmanları delip geçen** tek atış; PLAZMA GÜCÜ seviyesiyle delme sayısı artar.
 - **ZAMANA KARŞI modu:** 150 saniyede en yüksek skoru yap; kalan süre HUD'da sayar, son 20 saniyede kırmızıya döner.
 - **5 Gemi Filosu:** Yeni **PHANTOM** (◆ 950) — cam topu avcı: 2 can, +%55 hasar, +%30 atış hızı; mor hayalet görünümü ve **SERAPH** (◆ 1.200) — ışık hızındaki kanatlı altın gövde. Filo seçimi artık iki satırlık ızgarada.
+- **7 Gemi Filosu:** Yeni **VIPER** (◆ 480) — yılan hızında mermi yağmuru (yavaş vuruş, seri atış) ve **TITAN** (◆ 1.600) — ağır topçu dretnotu: kalın ikiz ağır toplar, yüksek PLAZMA GÜCÜ ile üçüncü namlu.
+- **11 Sistem Yükseltmesi:** Yeni **KRİTİK SİSTEM** (%20'ye kadar çift hasar şansı), **REJENERASYON** (kayıp canı zamanla geri kazan), **EMP REAKTÖRÜ** (EMP hasarını büyüt), **KREDİ USTASI** (kredi kazancını %75'e kadar artır).
 - **Yeni Düşmanlar:**
   - **WEAVER (Dokumacı):** Geniş sinüs dalgalı hızlı dart; hedefe 3'lü yelpaze ateş açar (dalga 4+).
   - **BOMBER (Bombardıman):** Geniş, yavaş gövdeli bomba taşıyıcı; hedefi takip eden yüksek mermi yağdırır (dalga 4+).
@@ -25,7 +27,7 @@ Modern, karanlık neon temalı, dikey (portrait) modda tek elle oynanabilen deri
 
 ## v2.0–v3.0
 
-- **Hangar & Kalıcı Yükseltmeler:** Düşmanlardan düşen **Nova Kredilerini (◆)** topla ve 7 kalıcı yükseltmeye harca; 5 oynanabilir gemi (NOVA-X, VALKYRIE, AEGIS, PHANTOM, SERAPH); 5 oyun modu (SEKTÖR, SONSUZ, BOSS HÜCUMU, ZAMANA KARŞI, GÜNLÜK); 4 görsel sektör, mini-boss ve çok fazlı Ana Boss; Sniper lazer ışınları, Splitter, Chaser; Slow-Mo Overdrive & EMP; gerçek zamanlı synthwave müzik + SFX.
+- **Hangar & Kalıcı Yükseltmeler:** Düşmanlardan düşen **Nova Kredilerini (◆)** topla ve 11 kalıcı yükseltmeye harca; 7 oynanabilir gemi (NOVA-X, VALKYRIE, VIPER, AEGIS, PHANTOM, SERAPH, TITAN); 5 oyun modu (SEKTÖR, SONSUZ, BOSS HÜCUMU, ZAMANA KARŞI, GÜNLÜK); 4 görsel sektör, mini-boss ve çok fazlı Ana Boss; Sniper lazer ışınları, Splitter, Chaser; Slow-Mo Overdrive & EMP; gerçek zamanlı synthwave müzik + SFX.
 
 ## Derleme ve Test
 
