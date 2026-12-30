@@ -200,7 +200,8 @@ fun HangarOverlay(
                     letterSpacing = 2.5.sp
                 )
 
-                listOf(ShipId.entries.take(3), ShipId.entries.drop(3)).forEach { rowShips ->
+                // Fleet grid auto-flows into rows of 3 as the roster grows
+                ShipId.entries.chunked(3).forEach { rowShips ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
