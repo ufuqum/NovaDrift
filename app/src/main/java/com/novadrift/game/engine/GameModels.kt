@@ -49,6 +49,17 @@ enum class ShipId(
         primaryColorArgb = 0xFFFACC15L,
         accentColorArgb = 0xFFFF4D6DL
     ),
+    VIPER(
+        displayName = "VIPER",
+        tag = "Yılan Hızı • Mermi Yağmuru",
+        unlockCost = 480,
+        baseLives = 3,
+        baseSpeedMult = 1.24f,
+        baseDamageMult = 0.85f,
+        baseFireRateMult = 1.34f,
+        primaryColorArgb = 0xFF22C55EL,
+        accentColorArgb = 0xFF14B8A6L
+    ),
     AEGIS(
         displayName = "AEGIS",
         tag = "Ağır Zırh • Kalkanlı",
@@ -81,6 +92,17 @@ enum class ShipId(
         baseFireRateMult = 1.42f,
         primaryColorArgb = 0xFFFDE68AL,
         accentColorArgb = 0xFFFF2E93L
+    ),
+    TITAN(
+        displayName = "TITAN",
+        tag = "Ağır Topçu • Sınırsıza Yakın",
+        unlockCost = 1600,
+        baseLives = 4,
+        baseSpeedMult = 0.88f,
+        baseDamageMult = 1.65f,
+        baseFireRateMult = 0.92f,
+        primaryColorArgb = 0xFFFF7A18L,
+        accentColorArgb = 0xFFFACC15L
     )
 }
 
@@ -137,7 +159,11 @@ enum class UpgradeType(
     MISSILES("GÜDÜMLÜ FÜZE", "Hedef takip eden roketler", 4, 110, 120, 0xFFFF4D6DL),
     DRONES("ORBİTAL DRONE", "Yanda ateş eden destek drone", 2, 180, 260, 0xFFA855F7L),
     MAGNET("KREDİ MIKNATISI", "Kredileri uzaktan çeker", 4, 55, 65, 0xFF22C55EL),
-    ENERGY_CORE("ENERJİ ÇEKİRDEĞİ", "EMP & Overdrive şarj hızını artırır", 5, 65, 70, 0xFF14B8A6L);
+    ENERGY_CORE("ENERJİ ÇEKİRDEĞİ", "EMP & Overdrive şarj hızını artırır", 5, 65, 70, 0xFF14B8A6L),
+    CRITICAL("KRİTİK SİSTEM", "Şansla çift hasar vuran kritik atışlar", 5, 80, 85, 0xFFFF3864L),
+    REGEN("REJENERASYON", "Zamanla kayıp canı geri kazandırır", 4, 140, 160, 0xFF4ADE80L),
+    EMP_REACTOR("EMP REAKTÖRÜ", "EMP patlamasının hasarını büyütür", 4, 75, 85, 0xFF00F0FFL),
+    CREDIT("KREDİ USTASI", "Kazanılan Nova kredilerini artırır", 5, 90, 100, 0xFFFACC15L);
 
     fun costForNextLevel(currentLevel: Int): Int {
         return baseCost + currentLevel * costStep
@@ -306,6 +332,7 @@ data class Player(
     var rapidFireTimer: Float = 0f,
     var scoreBoostTimer: Float = 0f,
     var muzzleFlashTimer: Float = 0f,
+    var regenTimer: Float = 0f,
     var empCharge: Float = 50f,
     var overdriveCharge: Float = 35f,
     var overdriveTimer: Float = 0f,
@@ -398,18 +425,6 @@ data class PowerUp(
     var age: Float = 0f
 )
 
-data class Particle(
-    var x: Float,
-    var y: Float,
-    var vx: Float,
-    var vy: Float,
-    var size: Float,
-    var colorArgb: Long,
-    var life: Float,
-    val maxLife: Float,
-    var drag: Float = 0.94f
-)
-
 /** Rotating hull shard — pure visual debris flung from destroyed ships. */
 data class Debris(
     var x: Float,
@@ -434,6 +449,18 @@ data class Comet(
     var life: Float,
     val maxLife: Float,
     val colorArgb: Long
+)
+
+data class Particle(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var size: Float,
+    var colorArgb: Long,
+    var life: Float,
+    val maxLife: Float,
+    var drag: Float = 0.94f
 )
 
 data class Shockwave(
